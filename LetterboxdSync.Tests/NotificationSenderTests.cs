@@ -266,6 +266,7 @@ public class NotificationSenderTests
     [InlineData("https://")]
     [InlineData("https:///topic")]
     [InlineData("//ntfy.example.com/topic")]
+    [InlineData("https://user:password@ntfy.example.com/topic")]
     public void IsValidAddress_RefusesHalfFormedUrls(string url)
         => Assert.False(Notifications.IsValidAddress(url));
 }

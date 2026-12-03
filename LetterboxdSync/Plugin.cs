@@ -46,12 +46,13 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             // config holds only the ones the admin just typed. Fill the rest from the stored config
             // before anything compares or saves it, or every dashboard save would wipe them.
             // This save comes from Jellyfin's own endpoint, which returns nothing, so a bad
-            // notification address cannot be answered with a field error. It is not stored.
+            // notification address cannot be answered with a field error. It is not stored: the
+            // saved address (and with it the saved token) stays as it was.
             cfg.NotificationUrl = string.IsNullOrWhiteSpace(cfg.NotificationUrl) ? null : cfg.NotificationUrl.Trim();
             if (cfg.NotificationUrl != null && !Notifications.IsValidAddress(cfg.NotificationUrl))
             {
-                Notifications.Logger?.LogWarning("The notification address in a configuration save is not an http or https URL; no address was stored");
-                cfg.NotificationUrl = null;
+                Notifications.Logger?.LogWarning("The notification address in a configuration save is not an http or https URL; the saved address was kept");
+                cfg.NotificationUrl = Configuration?.NotificationUrl;
             }
 
             var stored = Configuration;

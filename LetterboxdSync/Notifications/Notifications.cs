@@ -31,7 +31,9 @@ internal static class Notifications
         => !string.IsNullOrWhiteSpace(url)
            && Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri)
            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
-           && !string.IsNullOrEmpty(uri.Host);
+           && !string.IsNullOrEmpty(uri.Host)
+           // A login in the address would be stored and returned as plain text, and is not sent anyway.
+           && string.IsNullOrEmpty(uri.UserInfo);
 
     /// <summary>
     /// The address as it may be logged: scheme, host and port only. User info and a query string

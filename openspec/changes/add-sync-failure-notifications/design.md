@@ -55,7 +55,7 @@ The requests that worked, with the message as the body of a POST to `<server>/<t
 
 Each was sent once without a token to a server that allows anonymous publishing and once with `Authorization: Bearer` to a server that denies it.
 
-Alternative considered: a generic webhook with a JSON body. Rejected for now, because every receiving service wants a different shape and the result is a template language. The sender sits behind a small interface so another transport can be added later without touching the call sites.
+Alternative considered: a generic webhook with a JSON body. Rejected for now, because every receiving service wants a different shape and the result is a template language.
 
 Alternative considered: rely on the existing activity-log entry and let admins forward it with other tooling. Rejected, because it covers only one of the three conditions and depends on a setup most servers do not have.
 
@@ -114,7 +114,7 @@ A Letterboxd username is a public handle and is already in the activity-log entr
 
 `NotificationUrl` is a plain setting. It must be an absolute `http` or `https` URL.
 
-The Integrations tab saves through Jellyfin's own plugin-configuration POST (`ApiClient.updatePluginConfiguration`, handled by `Plugin.UpdateConfiguration`), which returns nothing, so the server cannot answer a save with a field message. Validation is therefore in three places: the page checks the address before saving and shows the error beside the field without sending the save; `Plugin.UpdateConfiguration` stores no address when the incoming one is invalid (and logs a warning), for clients that skip the page; and the sender and the test action refuse an invalid address. A saved account password lifts that account's daily limit in one place for both save paths: `SecretMerge.KeepSecretsFrom` for a Serializd account, which the user endpoint and `Plugin.UpdateConfiguration` both call, clears the account's `NotificationLog` entry when a password was typed.
+The Integrations tab saves through Jellyfin's own plugin-configuration POST (`ApiClient.updatePluginConfiguration`, handled by `Plugin.UpdateConfiguration`), which returns nothing, so the server cannot answer a save with a field message. Validation is therefore in three places: the page checks the address before saving and shows the error beside the field without sending the save; `Plugin.UpdateConfiguration` does not store an invalid incoming address (it keeps the saved address and token, and logs a warning), for clients that skip the page; and the sender and the test action refuse an invalid address. A saved account password lifts that account's daily limit in one place for both save paths: `SecretMerge.KeepSecretsFrom` for a Serializd account, which the user endpoint and `Plugin.UpdateConfiguration` both call, clears the account's `NotificationLog` entry when a password was typed.
 
 `NotificationToken` copies the `JellyseerrApiKey` pattern exactly: `[XmlIgnore][JsonIgnore]` plaintext, a write-only JSON input, `HasNotificationToken`, `ClearNotificationToken`, and an encrypted `NotificationTokenProtected` for the XML. `SecretMerge.KeepSecretsFrom` gains one line using `TypedClearedOrKept`.
 
@@ -143,6 +143,8 @@ The Seerr key's badge and checkbox are inline markup and a few lines of page scr
 - [A user saves wrong Serializd passwords in a loop to flood the admin] → At most one notification per account per hour, whatever is saved (decision 4).
 - [An access token sent to an `http` address can be read on the network] → Accepted: self-hosted ntfy on a home network is commonly plain `http`, and the Seerr key is sent the same way. The README says to use `https` unless the network is trusted.
 - [The stored-token check ignores the query string] → Accepted: the test action is admin-only and the token still goes only to the stored scheme, host, port and path.
+- [A send waits up to 10 seconds on a slow notification server, including while a run is being cancelled at shutdown] → Accepted: one bounded wait per notification.
+- [Serializd answers a login with 403 for a reason other than the password] → The message would then be wrong. Accepted: the Serializd catch-up already treats 401 and 403 alike as the account being refused.
 - [The topic name leaks through a log bundle] → Log lines name the host only (decision 2).
 - [A notification is lost because the server was down at that moment] → Letterboxd paused is still in the activity log and on the dashboard; Serializd rejected is sent again the next day while it lasts; a lost films message is not resent. Accepted.
 

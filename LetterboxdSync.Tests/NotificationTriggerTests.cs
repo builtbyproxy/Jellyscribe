@@ -676,6 +676,35 @@ public class GiveUpNoticeTests : IDisposable
     }
 
     [Fact]
+    public async Task CancelledRun_StillNamesTheFilmItGaveUpOn()
+    {
+        AddAccount();
+        var movies = new List<BaseItem> { PlayedMovie(949, "Heat", 1995), PlayedMovie(950, "Ronin", 1998) };
+        _library.GetItemList(Arg.Any<InternalItemsQuery>()).Returns(movies);
+        LetterboxdHasNoSuchFilm();
+        var runner = new LetterboxdSyncRunner(NullLoggerFactory.Instance, _library, _h.UserManager, _userData);
+        for (var run = 1; run <= 2; run++)
+            await runner.TryRunForUserAsync(_userId, "test", new Progress<double>(), CancellationToken.None);
+
+        // The third run is cancelled as its first film fails for the third time.
+        using var cts = new CancellationTokenSource();
+        var service = Substitute.For<ILetterboxdService>();
+        service.LookupFilmByTmdbIdAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns<Task<FilmResult>>(c =>
+            {
+                cts.Cancel();
+                throw new FilmNotFoundException(c.Arg<int>(), "no film");
+            });
+        LetterboxdServiceFactory.OverrideForTesting = (_, _, _, _, _) => Task.FromResult(service);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => runner.TryRunForUserAsync(_userId, "test", new Progress<double>(), cts.Token));
+
+        var sent = Assert.Single(_rig.Requests);
+        Assert.Contains("1 film for", sent.Body);
+    }
+
+    [Fact]
     public async Task RealTimePlayback_NotifiesWhenItsFailureGivesUpOnTheFilm()
     {
         AddAccount();

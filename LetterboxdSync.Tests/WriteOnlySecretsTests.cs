@@ -488,7 +488,7 @@ public class WriteOnlySecretsTests : IDisposable
     [InlineData("ntfy.example.com/topic")]
     [InlineData("file:///etc/passwd")]
     [InlineData("javascript:alert(1)")]
-    public void InvalidNotificationAddress_IsNotStored_NorIsTheToken(string url)
+    public void InvalidNotificationAddress_IsNotStored_AndTheSavedAddressAndTokenStay(string url)
     {
         using var h = new ControllerTestHarness(UserId);
         SeedNotifications(h.Config);
@@ -500,8 +500,10 @@ public class WriteOnlySecretsTests : IDisposable
             body["NotificationUrl"] = url;
             JellyfinPost(body.ToJsonString());
 
-            Assert.Null(h.Config.NotificationUrl);
-            Assert.Null(h.Config.NotificationToken);
+            Assert.NotNull(h.Config.NotificationUrl);
+            Assert.NotEqual(url, h.Config.NotificationUrl);
+            Assert.True(Notifications.IsValidAddress(h.Config.NotificationUrl));
+            Assert.False(string.IsNullOrEmpty(h.Config.NotificationToken));
             var line = Assert.Single(log.Entries);
             Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Warning, line.Level);
             Assert.DoesNotContain(url, line.Message);

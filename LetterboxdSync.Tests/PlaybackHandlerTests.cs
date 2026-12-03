@@ -58,7 +58,12 @@ public class ServiceRegistratorTests
         Assert.Equal(ServiceLifetime.Singleton, sender.Lifetime);
         // The hosted-service registration resolves that same singleton, so starting the host
         // is what makes the sender reachable from static code.
-        Assert.Contains(services, d => d.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService) && d.ImplementationFactory != null);
+        var provider = NSubstitute.Substitute.For<IServiceProvider>();
+        var instance = new NotificationSender(NSubstitute.Substitute.For<MediaBrowser.Controller.Library.IUserManager>(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<NotificationSender>.Instance);
+        NSubstitute.SubstituteExtensions.Returns(provider.GetService(typeof(NotificationSender)), instance);
+        Assert.Contains(services, d => d.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService)
+            && d.ImplementationFactory != null && ReferenceEquals(d.ImplementationFactory(provider), instance));
     }
 
     [Fact]

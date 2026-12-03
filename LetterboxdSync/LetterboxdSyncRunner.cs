@@ -421,7 +421,12 @@ public class LetterboxdSyncRunner
 
         foreach (var movie in movies)
         {
-            cancellationToken.ThrowIfCancellationRequested();
+            if (cancellationToken.IsCancellationRequested)
+            {
+                // Same as the cancellation handler below: a film already given up on must still be named.
+                await GiveUpNotice.AfterRun(user, lbAccount, failures, filmYears).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+            }
             position++;
 
             // Films without a TMDb id were set aside before the loop.

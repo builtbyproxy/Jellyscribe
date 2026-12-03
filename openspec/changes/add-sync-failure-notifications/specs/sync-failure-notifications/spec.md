@@ -13,7 +13,11 @@ The plugin SHALL send push notifications only when an administrator has saved a 
 
 #### Scenario: Invalid address sent straight to the server
 - **WHEN** a configuration save reaches the server with `ftp://example.com/topic` as the address
-- **THEN** no address is stored, a warning is logged, and no notification is ever sent to it
+- **THEN** that address is not stored, the address and token saved before stay as they were, a warning is logged, and no notification is ever sent to it
+
+#### Scenario: Address with a login in it
+- **WHEN** `https://user:password@ntfy.example.com/topic` is given as the address
+- **THEN** it is refused like any other invalid address
 
 #### Scenario: Address removed
 - **WHEN** the admin clears the address and a login is then rejected
