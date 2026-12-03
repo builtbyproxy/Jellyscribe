@@ -141,6 +141,8 @@ The Seerr key's badge and checkbox are inline markup and a few lines of page scr
 - [A Serializd outage answers 401 for everyone] → At most one notification per account per day (decision 4). Acceptable noise for a rare event.
 - [Film titles in a header break the request] → Titles are fixed ASCII; variable text is in the body (decision 1).
 - [A user saves wrong Serializd passwords in a loop to flood the admin] → At most one notification per account per hour, whatever is saved (decision 4).
+- [An access token sent to an `http` address can be read on the network] → Accepted: self-hosted ntfy on a home network is commonly plain `http`, and the Seerr key is sent the same way. The README says to use `https` unless the network is trusted.
+- [The stored-token check ignores the query string] → Accepted: the test action is admin-only and the token still goes only to the stored scheme, host, port and path.
 - [The topic name leaks through a log bundle] → Log lines name the host only (decision 2).
 - [A notification is lost because the server was down at that moment] → Letterboxd paused is still in the activity log and on the dashboard; Serializd rejected is sent again the next day while it lasts; a lost films message is not resent. Accepted.
 

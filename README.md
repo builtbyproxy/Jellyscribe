@@ -168,7 +168,7 @@ Set it up under **Integrations → Notifications**:
 
 1. Pick a topic on an ntfy server (your own, or ntfy.sh) and subscribe to it in the ntfy app.
 2. Enter the topic's full address as **Topic address**, for example `https://ntfy.example.com/jellyscribe`. Only `http` and `https` addresses are accepted.
-3. If the topic needs one, enter an **Access token**. It is stored encrypted, is never shown again, and is removed if you change the address without typing a new one.
+3. If the topic needs one, enter an **Access token**. It is stored encrypted, is never shown again, and is removed if you change the address without typing a new one. With an `http` address the token crosses the network unencrypted, as it would from any other client, so use `https` unless the ntfy server is on a network you trust.
 4. Press **Send test**, then **Save**.
 
 One notification is sent when:
