@@ -62,6 +62,43 @@ public class PluginConfiguration : BasePluginConfiguration
     }
 
     /// <summary>
+    /// Where push notifications about stopped syncing are sent: an ntfy topic URL such as
+    /// "https://ntfy.example.com/jellyscribe". Empty means nothing is ever sent. Only an absolute
+    /// http or https URL is stored (see <see cref="Plugin.UpdateConfiguration"/>).
+    /// </summary>
+    public string? NotificationUrl { get; set; }
+
+    /// <summary>Optional access token for the notification server, sent as a bearer token.</summary>
+    [XmlIgnore]
+    [JsonIgnore]
+    public string? NotificationToken { get; set; }
+
+    /// <summary>Write-only JSON form of <see cref="NotificationToken"/>. See <see cref="Account.LetterboxdPasswordInput"/>.</summary>
+    [XmlIgnore]
+    [JsonPropertyName("NotificationToken")]
+    public string? NotificationTokenInput
+    {
+        internal get => NotificationToken;
+        set => NotificationToken = value;
+    }
+
+    [XmlIgnore]
+    public bool HasNotificationToken => !string.IsNullOrEmpty(NotificationToken);
+
+    /// <summary>Write-only: true on a config POST drops the stored token, which an empty value would keep.</summary>
+    [XmlIgnore]
+    public bool ClearNotificationToken { internal get; set; }
+
+    /// <summary>Encrypted on-disk form of <see cref="NotificationToken"/>. See <see cref="Configuration.Account.LetterboxdPasswordProtected"/> for why this is JsonIgnore'd.</summary>
+    [XmlElement("NotificationToken")]
+    [JsonIgnore]
+    public string? NotificationTokenProtected
+    {
+        get => SecretProtector.Protect(NotificationToken);
+        set => NotificationToken = SecretProtector.Unprotect(value);
+    }
+
+    /// <summary>
     /// Approve the requests this plugin creates in Seerr, so they actually reach Radarr/Sonarr.
     /// <para>
     /// The plugin creates each request as the Seerr user it is for (X-API-User), so Seerr applies

@@ -38,6 +38,7 @@ public class ControllerAuthorizationTests
         "LetterboxdController.RegenerateTelemetryId",
         "LetterboxdController.SendLogs",
         "LetterboxdController.TestJellyseerr",
+        "LetterboxdController.TestNotification",
     };
 
     private sealed record ActionInfo(string Name, bool Anonymous, bool Authorized, bool AdminOnly, bool Routed);

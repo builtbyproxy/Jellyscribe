@@ -60,6 +60,7 @@ Full feature parity with the Letterboxd side: real-time sync, ratings, reviews, 
 ### Dashboard & diagnostics
 
 - **Dashboard**, sync stats, activity history, and one-click sync, both on the admin plugin page and on each user's own Jellyscribe page
+- **Failure notifications**, optional push notifications through [ntfy](https://ntfy.sh) when a Letterboxd login is paused, Serializd rejects a login, or the plugin gives up on a film (off until an admin sets an address)
 - **Send logs to developer**, one-click diagnostic bundle from the Logs tab, with a full preview of what's sent (email addresses masked) and a reference code to quote in a bug report
 - **Cloudflare resilient**, automatic retry with backoff on rate limits and transient Letterboxd errors, raw cookie fallback
 
@@ -129,7 +130,7 @@ Admins get the plugin dashboard at **Dashboard > Plugins > Jellyscribe**, with t
 - **Overview**: sync statistics for films (Letterboxd) and episodes (Serializd), watchlist counts, and recent activity with links to each title, and **Load older history** to page back through everything Jellyscribe has logged. **Sync all now** runs a sync on demand and **Sync all watchlists** refreshes the watchlists; pick the Film or TV filter to run just one side. **Review** buttons on recent watches let you write and post a review to Letterboxd or Serializd
 - **Accounts**: every linked diary, grouped by Jellyfin user, with **+ Link a diary** and **Edit** for each account. An account whose Letterboxd login keeps failing shows **Login failing · sync paused** until its credentials are re-saved
 - **Activity**: the full sync log for films or TV, page by page, with a title search. Consecutive episodes of one show fold into a single row you can expand
-- **Integrations**: server-wide settings, the Seerr URL, API key, and **Test connection**, plus anonymous telemetry
+- **Integrations**: server-wide settings, the Seerr URL, API key, and **Test connection**, the notification address (see [Notifications](#notifications)), plus anonymous telemetry
 - **Logs**: recent Jellyscribe log lines, and **Send to developer** (see below)
 
 Every user also gets their own Jellyscribe page (see [Setup](#setup)) with **Overview** (their own stats, activity, **Sync all now**, and **Review** buttons) and **My accounts**.
@@ -158,6 +159,31 @@ When a correctly-copied cookie still gets blocked, it's usually one of these:
 3. **Connection fingerprint.** Cloudflare doesn't only check the cookie and UA, it also fingerprints the TLS handshake and HTTP/2 behaviour of the connection. A plugin's HTTP client doesn't look like a real browser at that layer, so on a site running bot-fight mode the right cookie isn't always enough on its own. There isn't much the plugin can do about this one.
 
 If you've ruled all three out and a single film keeps getting stuck on the TMDb lookup, open an issue. A workaround that skips the Cloudflare-protected lookup for that one film (pointing a TMDb ID directly at a Letterboxd slug) is being considered.
+
+## Notifications
+
+Syncing can stop for an account without anyone noticing: a changed password, a login Serializd no longer accepts, a film Letterboxd does not have. Jellyscribe can tell the server admin with a push notification through [ntfy](https://ntfy.sh). It is **off by default**: nothing is sent until an admin saves an address.
+
+Set it up under **Integrations → Notifications**:
+
+1. Pick a topic on an ntfy server (your own, or ntfy.sh) and subscribe to it in the ntfy app.
+2. Enter the topic's full address as **Topic address**, for example `https://ntfy.example.com/jellyscribe`. Only `http` and `https` addresses are accepted.
+3. If the topic needs one, enter an **Access token**. It is stored encrypted, is never shown again, and is removed if you change the address without typing a new one.
+4. Press **Send test**, then **Save**.
+
+One notification is sent when:
+
+| What happened | How often |
+|---|---|
+| A Letterboxd login failed three times in a row and the account's syncing is paused | Once each time it is paused |
+| Serializd rejected an account's login | At most once a day per account, sooner after its password is changed (never more than once an hour) |
+| A sync gave up on one or more films after repeated failures | Once per film, one message per account per sync |
+
+Nothing is sent when a problem clears, for a single failed film, or for an outage, a rate limit or a timeout.
+
+**What a notification contains:** fixed text, the Jellyfin user name, the Letterboxd username, a date, and film titles with years. It never contains a password, cookie, token, Serializd email address, or error text from Letterboxd or Serializd. These messages go to the server you entered and nowhere else. A topic on a public ntfy server can be read by anyone who knows its name, so use a name only you know, or a topic protected by an access token.
+
+A notification that cannot be sent is noted in the server log (with the server's host, never the topic name or token) and changes nothing else: the sync carries on, and the paused-login entry in Jellyfin's activity log is still written.
 
 ## Telemetry
 

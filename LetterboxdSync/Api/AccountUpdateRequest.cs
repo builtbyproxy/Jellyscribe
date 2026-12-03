@@ -68,6 +68,12 @@ public class AccountsUpdateRequest
     public List<AccountUpdateRequest> Accounts { get; set; } = new List<AccountUpdateRequest>();
 }
 
+public class NotificationTestRequest
+{
+    public string? Url { get; set; }
+    public string? Token { get; set; }
+}
+
 public class JellyseerrTestRequest
 {
     public string? Url { get; set; }

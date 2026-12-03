@@ -21,6 +21,8 @@ public class ServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<Serializd.SerializdSyncRunner>();
         serviceCollection.AddSingleton<Serializd.SerializdWatchlistSyncRunner>();
         serviceCollection.AddSingleton<Serializd.SerializdDiaryImportRunner>();
+        serviceCollection.AddSingleton<NotificationSender>();
+        serviceCollection.AddHostedService(provider => provider.GetRequiredService<NotificationSender>());
         serviceCollection.AddHostedService<PlaybackHandler>();
         serviceCollection.AddHostedService<RatingSyncHandler>();
         serviceCollection.AddHostedService<RepositoryMigrationService>();

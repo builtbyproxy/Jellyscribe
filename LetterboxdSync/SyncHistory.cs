@@ -571,6 +571,15 @@ public static class SyncHistory
         }
     }
 
+    /// <summary>The streak as it stood before <paramref name="beforeUtc"/>: only earlier events count.</summary>
+    public static FailureStreak GetFailureStreak(string username, int tmdbId, string? account, DateTime beforeUtc)
+    {
+        lock (_lock)
+        {
+            return GetFailureStreak(EventsForFilm(tmdbId).Where(e => e.Timestamp < beforeUtc), username, tmdbId, account);
+        }
+    }
+
     internal static FailureStreak GetFailureStreak(IEnumerable<SyncEvent> events, string username, int tmdbId, string? account = null)
     {
         // Rated events are skipped: a rating push neither continues nor breaks the film's diary

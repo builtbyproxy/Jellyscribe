@@ -414,6 +414,7 @@ public class LetterboxdSyncRunner
         var blocksInARow = 0;
         var position = 0;
         var failures = new List<SyncEvent>();
+        var filmYears = new Dictionary<int, int?>();
 
         SyncProgress.SetPhase(SyncProgress.TrackLetterboxd, "Syncing films");
         SyncProgress.SetTotal(SyncProgress.TrackLetterboxd, movies.Count);
@@ -526,6 +527,9 @@ public class LetterboxdSyncRunner
             {
                 // Shutdown or a cancelled task, not a failure of this film: record nothing.
                 SyncProgress.Complete(SyncProgress.TrackLetterboxd);
+                // A film this run already gave up on leaves the queue, so no later run would
+                // name it: tell the admin now.
+                await GiveUpNotice.AfterRun(user, lbAccount, failures, filmYears).ConfigureAwait(false);
                 throw;
             }
             catch (Exception ex)
@@ -546,6 +550,7 @@ public class LetterboxdSyncRunner
                 };
                 SyncHistory.Record(failure);
                 failures.Add(failure);
+                filmYears[tmdbId] = movie.ProductionYear;
                 failed++;
                 SyncProgress.IncrementProcessed(SyncProgress.TrackLetterboxd);
 
@@ -580,6 +585,10 @@ public class LetterboxdSyncRunner
                 attempted, user.Username, lbAccount);
             SyncHistory.MarkOutage(failures);
         }
+
+        // After the run's last write, and after an outage run has been marked: one notification
+        // names every film this run gave up on.
+        await GiveUpNotice.AfterRun(user, lbAccount, failures, filmYears).ConfigureAwait(false);
 
         _logger.LogInformation("Letterboxd sync complete for {Username}: {Synced} synced, {Skipped} skipped (+{LocalSkipped} skipped locally), {Failed} failed",
             user.Username, synced, skipped, locallySkipped, failed);

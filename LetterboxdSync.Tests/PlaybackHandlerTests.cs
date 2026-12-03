@@ -48,6 +48,20 @@ public class ServiceRegistratorTests
     }
 
     [Fact]
+    public void RegisterServices_AddsTheNotificationSender_OnceAsSingletonAndHostedService()
+    {
+        var services = new ServiceCollection();
+
+        new ServiceRegistrator().RegisterServices(services, null!);
+
+        var sender = Assert.Single(services, d => d.ServiceType == typeof(NotificationSender));
+        Assert.Equal(ServiceLifetime.Singleton, sender.Lifetime);
+        // The hosted-service registration resolves that same singleton, so starting the host
+        // is what makes the sender reachable from static code.
+        Assert.Contains(services, d => d.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService) && d.ImplementationFactory != null);
+    }
+
+    [Fact]
     public void RegisterServices_AddsSyncRunnerAsSingleton()
     {
         var services = new ServiceCollection();
