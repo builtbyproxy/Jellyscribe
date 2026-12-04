@@ -380,6 +380,242 @@ public class WriteOnlySecretsTests : IDisposable
         Assert.Equal("rotated-key", h.Config.JellyseerrApiKey);
     }
 
+    // ----- The notification access token -----
+
+    private const string NotifyUrl = "https://ntfy.example.com/jellyscribe";
+    private const string NotifyToken = "tk_notification_token_123";
+
+    private static void SeedNotifications(PluginConfiguration config)
+    {
+        config.NotificationUrl = NotifyUrl;
+        config.NotificationToken = NotifyToken;
+    }
+
+    [Fact]
+    public void NotificationToken_NeverInAResponse_OnlyWhetherOneIsSaved()
+    {
+        using var h = new ControllerTestHarness(UserId);
+        SeedNotifications(h.Config);
+
+        var json = JellyfinGet(h.Config);
+
+        Assert.DoesNotContain(NotifyToken, json);
+        Assert.Contains("\"HasNotificationToken\":true", json);
+        Assert.Contains("\"NotificationUrl\":\"" + NotifyUrl + "\"", json);
+        Assert.DoesNotContain("ClearNotificationToken", json);
+        Assert.DoesNotContain("NotificationTokenProtected", json);
+        Assert.DoesNotContain(NotifyToken, JsonSerializer.Serialize(h.Config, h.Config.GetType(), JsonDefaults.Options));
+    }
+
+    [Fact]
+    public void NotificationToken_BlankKeeps_TypedReplaces_RemoveDrops()
+    {
+        using var h = new ControllerTestHarness(UserId);
+        SeedNotifications(h.Config);
+
+        JellyfinPost(JellyfinGet(h.Config));
+        Assert.Equal(NotifyToken, h.Config.NotificationToken);
+        Assert.Equal(NotifyUrl, h.Config.NotificationUrl);
+
+        var body = JsonNode.Parse(JellyfinGet(h.Config))!;
+        body["NotificationToken"] = "tk_rotated";
+        JellyfinPost(body.ToJsonString());
+        Assert.Equal("tk_rotated", h.Config.NotificationToken);
+
+        body = JsonNode.Parse(JellyfinGet(h.Config))!;
+        body["ClearNotificationToken"] = true;
+        JellyfinPost(body.ToJsonString());
+        Assert.Null(h.Config.NotificationToken);
+        Assert.Equal(NotifyUrl, h.Config.NotificationUrl);
+
+        // A typed token wins over the remove flag, as it does for the Seerr key.
+        body = JsonNode.Parse(JellyfinGet(h.Config))!;
+        body["NotificationToken"] = "tk_typed";
+        body["ClearNotificationToken"] = true;
+        JellyfinPost(body.ToJsonString());
+        Assert.Equal("tk_typed", h.Config.NotificationToken);
+    }
+
+    [Theory]
+    [InlineData("https://ntfy.elsewhere.example/jellyscribe")]
+    [InlineData("https://ntfy.example.com/another-topic")]
+    [InlineData("http://ntfy.example.com/jellyscribe")]
+    [InlineData(null)]
+    public void NotificationToken_IsDropped_WhenTheAddressChangesAndNoneIsTyped(string? newUrl)
+    {
+        using var h = new ControllerTestHarness(UserId);
+        SeedNotifications(h.Config);
+
+        var body = JsonNode.Parse(JellyfinGet(h.Config))!;
+        body["NotificationUrl"] = newUrl;
+        JellyfinPost(body.ToJsonString());
+
+        Assert.Equal(newUrl, h.Config.NotificationUrl);
+        Assert.Null(h.Config.NotificationToken);
+    }
+
+    [Fact]
+    public void NotificationToken_TypedWithANewAddress_IsKept()
+    {
+        using var h = new ControllerTestHarness(UserId);
+        SeedNotifications(h.Config);
+
+        var body = JsonNode.Parse(JellyfinGet(h.Config))!;
+        body["NotificationUrl"] = "https://ntfy.elsewhere.example/jellyscribe";
+        body["NotificationToken"] = "tk_for_the_new_server";
+        JellyfinPost(body.ToJsonString());
+
+        Assert.Equal("tk_for_the_new_server", h.Config.NotificationToken);
+    }
+
+    [Fact]
+    public void NotificationToken_SameAddressWithATrailingSlash_IsKept()
+    {
+        using var h = new ControllerTestHarness(UserId);
+        SeedNotifications(h.Config);
+
+        var body = JsonNode.Parse(JellyfinGet(h.Config))!;
+        body["NotificationUrl"] = "  " + NotifyUrl + "/ ";
+        JellyfinPost(body.ToJsonString());
+
+        Assert.Equal(NotifyUrl + "/", h.Config.NotificationUrl);
+        Assert.Equal(NotifyToken, h.Config.NotificationToken);
+    }
+
+    [Theory]
+    [InlineData("ftp://example.com/topic")]
+    [InlineData("not a url")]
+    [InlineData("ntfy.example.com/topic")]
+    [InlineData("file:///etc/passwd")]
+    [InlineData("javascript:alert(1)")]
+    public void InvalidNotificationAddress_IsNotStored_AndTheSavedAddressAndTokenStay(string url)
+    {
+        using var h = new ControllerTestHarness(UserId);
+        SeedNotifications(h.Config);
+        var log = new ListLogger();
+        Notifications.Logger = log;
+        try
+        {
+            var body = JsonNode.Parse(JellyfinGet(h.Config))!;
+            body["NotificationUrl"] = url;
+            JellyfinPost(body.ToJsonString());
+
+            Assert.NotNull(h.Config.NotificationUrl);
+            Assert.NotEqual(url, h.Config.NotificationUrl);
+            Assert.True(Notifications.IsValidAddress(h.Config.NotificationUrl));
+            Assert.False(string.IsNullOrEmpty(h.Config.NotificationToken));
+            var line = Assert.Single(log.Entries);
+            Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Warning, line.Level);
+            Assert.DoesNotContain(url, line.Message);
+        }
+        finally
+        {
+            Notifications.Logger = null;
+        }
+    }
+
+    [Fact]
+    public void NotificationToken_OnDisk_IsEncrypted_AndLoadsBack()
+    {
+        var config = new PluginConfiguration();
+        SeedNotifications(config);
+
+        var serializer = new System.Xml.Serialization.XmlSerializer(typeof(PluginConfiguration));
+        using var writer = new StringWriter();
+        serializer.Serialize(writer, config);
+        var xml = writer.ToString();
+
+        Assert.DoesNotContain(NotifyToken, xml);
+        Assert.Contains("<NotificationToken>", xml);
+        Assert.Contains("<NotificationUrl>" + NotifyUrl + "</NotificationUrl>", xml);
+        Assert.DoesNotContain("NotificationTokenInput", xml);
+        using var reader = new StringReader(xml);
+        var loaded = (PluginConfiguration)serializer.Deserialize(reader)!;
+        Assert.Equal(NotifyToken, loaded.NotificationToken);
+    }
+
+    [Fact]
+    public async Task TestNotification_StoredToken_OnlyForTheStoredAddress()
+    {
+        using var h = new ControllerTestHarness(UserId);
+        using var rig = new NotificationTestRig(h, NotifyUrl);
+        h.Config.NotificationToken = NotifyToken;
+        SignIn(h.Controller, UserId, admin: true);
+
+        Assert.IsType<OkObjectResult>(await h.Controller.TestNotification(
+            new NotificationTestRequest { Url = "https://ntfy.elsewhere.example/topic" }));
+        Assert.IsType<OkObjectResult>(await h.Controller.TestNotification(
+            new NotificationTestRequest { Url = NotifyUrl + "/" }));
+        Assert.IsType<OkObjectResult>(await h.Controller.TestNotification(
+            new NotificationTestRequest { Url = "https://ntfy.elsewhere.example/topic", Token = "tk_typed" }));
+
+        Assert.Equal(new string?[] { null, "Bearer " + NotifyToken, "Bearer tk_typed" }, rig.Requests.Select(r => r.Authorization));
+        Assert.All(rig.Requests, r => Assert.Equal("Jellyscribe: test notification", r.Title));
+        Assert.All(rig.Requests, r => Assert.Equal("Notifications are working.", r.Body));
+    }
+
+    [Fact]
+    public async Task TestNotification_Success_SaysSo_WithoutAnAddressBeingSaved()
+    {
+        using var h = new ControllerTestHarness(UserId);
+        using var rig = new NotificationTestRig(h, url: null);
+        SignIn(h.Controller, UserId, admin: true);
+
+        var ok = await h.Controller.TestNotification(new NotificationTestRequest { Url = NotifyUrl });
+
+        Assert.Equal("{\"success\":true}", Json(ok));
+        Assert.Equal(NotifyUrl, rig.Requests.Single().Address);
+        Assert.Null(h.Config.NotificationUrl);
+    }
+
+    [Fact]
+    public async Task TestNotification_Failures_AreDescribedInFixedTerms_WithoutTheRemoteBody()
+    {
+        using var h = new ControllerTestHarness(UserId);
+        using var rig = new NotificationTestRig(h, NotifyUrl);
+        SignIn(h.Controller, UserId, admin: true);
+        var request = new NotificationTestRequest { Url = NotifyUrl, Token = "tk_typed" };
+
+        async Task<string> Fail()
+            => Json(Assert.IsType<BadRequestObjectResult>(await h.Controller.TestNotification(request)).Value);
+
+        rig.Respond = (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent("REMOTE-BODY-TEXT") });
+        var refused = await Fail();
+        Assert.Contains("\"success\":false", refused);
+        Assert.Contains("The server refused the notification with status 403.", refused);
+        Assert.DoesNotContain("REMOTE-BODY-TEXT", refused);
+
+        rig.Respond = (_, _) => throw new HttpRequestException("No such host is known. (internal-host.lan:443)");
+        var unreachable = await Fail();
+        Assert.Contains("Could not connect to that address.", unreachable);
+        Assert.DoesNotContain("internal-host", unreachable);
+
+        NotificationSender.Timeout = TimeSpan.FromMilliseconds(50);
+        rig.Respond = async (_, ct) => { await Task.Delay(TimeSpan.FromSeconds(30), ct); return new HttpResponseMessage(HttpStatusCode.OK); };
+        Assert.Contains("The server did not answer within 10 seconds.", await Fail());
+
+        foreach (var reply in new[] { refused, unreachable })
+            Assert.DoesNotContain("tk_typed", reply);
+    }
+
+    [Theory]
+    [InlineData("ftp://example.com/topic")]
+    [InlineData("not a url")]
+    [InlineData("")]
+    [InlineData(null)]
+    public async Task TestNotification_InvalidAddress_IsRefused_AndNothingIsSent(string? url)
+    {
+        using var h = new ControllerTestHarness(UserId);
+        using var rig = new NotificationTestRig(h, NotifyUrl);
+        h.Config.NotificationToken = NotifyToken;
+        SignIn(h.Controller, UserId, admin: true);
+
+        var bad = Assert.IsType<BadRequestObjectResult>(await h.Controller.TestNotification(new NotificationTestRequest { Url = url }));
+
+        Assert.Contains("The address must be an http or https URL.", Json(bad.Value));
+        Assert.Empty(rig.Requests);
+    }
+
     [Fact]
     public async Task TypedCookies_WinOverTheClearFlag_OnSaveAndVerify()
     {

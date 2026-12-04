@@ -558,6 +558,30 @@ public class LetterboxdController : JellyfinUserApiController
         }
     }
 
+    /// <summary>
+    /// Sends a test notification to the address in the admin settings form. Admin-only, because
+    /// it makes the server POST to any URL; a failure is described in fixed terms, so the reply
+    /// never repeats what answered at that address.
+    /// </summary>
+    [HttpPost("Notifications/Test")]
+    [Authorize(Policy = "RequiresElevation")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult> TestNotification([FromBody] NotificationTestRequest request)
+    {
+        // An empty token uses the stored one, but only against the stored address, so the saved
+        // token is never sent to an address the admin didn't save it for.
+        var token = string.IsNullOrEmpty(request.Token) && SecretMerge.IsStoredUrl(request.Url, Config.NotificationUrl)
+            ? Config.NotificationToken
+            : request.Token;
+
+        var result = await NotificationSender.PostAsync(request.Url, token, NotificationMessages.Test(), _logger)
+            .ConfigureAwait(false);
+        return result.Success
+            ? Ok(new { success = true })
+            : BadRequest(new { success = false, error = NotificationMessages.Describe(result) });
+    }
+
     [HttpPost("Review")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

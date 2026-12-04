@@ -297,6 +297,74 @@ public class DashboardMarkupTests
     }
 
     [Fact]
+    public void AdminPage_NotificationsPanel_IsLabelledScopedAndShowsServerTextAsText()
+    {
+        var page = Read("configPage.html");
+        var start = page.IndexOf("<h2>Notifications</h2>", StringComparison.Ordinal);
+        Assert.True(start >= 0, "no Notifications panel");
+        var panel = page.Substring(start, page.IndexOf("<h2>Anonymous telemetry</h2>", start, StringComparison.Ordinal) - start);
+
+        // It sits on the Integrations tab, after Seerr, and is saved by that tab's one Save button.
+        Assert.True(page.IndexOf("<h2>Seerr</h2>", StringComparison.Ordinal) < start);
+        Assert.True(page.IndexOf("<!-- INTEGRATIONS -->", StringComparison.Ordinal) < start);
+        Assert.DoesNotContain("primary", panel, StringComparison.Ordinal);
+
+        // Every field has a label, in the order a keyboard reaches them: address, token, remove, test.
+        Assert.Contains("<label class=\"ws-field\" for=\"notificationUrl\">", panel, StringComparison.Ordinal);
+        Assert.Contains("<label class=\"ws-field\" for=\"notificationToken\">", panel, StringComparison.Ordinal);
+        var order = new[] { "id=\"notificationUrl\"", "id=\"notificationToken\"", "id=\"notificationTokenClear\"", "id=\"testNotificationBtn\"" }
+            .Select(id => panel.IndexOf(id, StringComparison.Ordinal)).ToList();
+        Assert.All(order, at => Assert.True(at >= 0));
+        Assert.Equal(order.OrderBy(at => at), order);
+        Assert.DoesNotContain("tabindex", panel, StringComparison.Ordinal);
+
+        // The token is a password field the browser must not fill, with the shared "Saved" badge
+        // and "Remove saved ..." row that fillSecret drives by id.
+        Assert.Contains("<input type=\"password\" class=\"ws-input\" id=\"notificationToken\" autocomplete=\"new-password\"", panel, StringComparison.Ordinal);
+        Assert.Contains("<span class=\"ws-saved\" id=\"notificationTokenSaved\" hidden>Saved</span>", panel, StringComparison.Ordinal);
+        Assert.Contains("id=\"notificationTokenClearRow\"", panel, StringComparison.Ordinal);
+        Assert.Contains("Remove saved token", panel, StringComparison.Ordinal);
+
+        // The address error is tied to its field and announced; the test result is a status.
+        Assert.Contains("aria-describedby=\"notificationUrlError\"", panel, StringComparison.Ordinal);
+        Assert.Matches("id=\"notificationUrlError\" role=\"alert\"", panel);
+        Assert.Matches("id=\"notificationTestStatus\"[^>]* role=\"status\"", panel);
+
+        // The help text names the three conditions and that nothing is sent by default.
+        Assert.Contains("Letterboxd login is paused", panel, StringComparison.Ordinal);
+        Assert.Contains("Serializd rejects a login", panel, StringComparison.Ordinal);
+        Assert.Contains("gives up on a film", panel, StringComparison.Ordinal);
+        Assert.Contains("Nothing is sent until an address is saved", panel, StringComparison.Ordinal);
+        Assert.Contains("rel=\"noopener noreferrer\"", panel, StringComparison.Ordinal);
+
+        // Colours come from the shared classes (whose contrast is pinned above), never inline.
+        Assert.DoesNotMatch("color:\\s*#", panel);
+
+        // Script: lookups go through the page root, the address is checked before the save is sent,
+        // and what the server says is written as text, never as HTML.
+        Assert.Contains("byId('testNotificationBtn').addEventListener", page, StringComparison.Ordinal);
+        Assert.Contains("Notifications/Test'), type: 'POST'", page, StringComparison.Ordinal);
+        var saveAt = page.IndexOf("saveIntegrations: function", StringComparison.Ordinal);
+        var checkAt = page.IndexOf("!self.isNotificationUrl(notifyUrl)", saveAt, StringComparison.Ordinal);
+        var sendAt = page.IndexOf("self.saveConfig(function (c)", saveAt, StringComparison.Ordinal);
+        Assert.True(checkAt > saveAt && checkAt < sendAt, "the address must be checked before the save is sent");
+        Assert.Contains("c.ClearNotificationToken = !c.NotificationToken && g('notificationTokenClear').checked;", page, StringComparison.Ordinal);
+        // The page only passes the plain scheme://host form, which the server's stricter check also takes.
+        Assert.Contains("/^https?:\\/\\/[^\\s\\/?#@\\\\]+(\\/|$|\\?|#)/i.test(value)", page, StringComparison.Ordinal);
+
+        var testAt = page.IndexOf("testNotification: function", StringComparison.Ordinal);
+        var testBody = page.Substring(testAt, page.IndexOf("loadLogs: function", testAt, StringComparison.Ordinal) - testAt);
+        Assert.DoesNotContain("innerHTML", testBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("document.", testBody, StringComparison.Ordinal);
+        Assert.Contains("st.textContent = text", testBody, StringComparison.Ordinal);
+        var errorAt = page.IndexOf("notificationUrlError: function", StringComparison.Ordinal);
+        Assert.Contains("el.textContent = message", page.Substring(errorAt, testAt - errorAt), StringComparison.Ordinal);
+
+        // Nothing about notifications is on the user page.
+        Assert.DoesNotContain("otification", Read("userPage.html"), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ReviewResult_SaysWhenAReviewJoinedTheExistingEntry_AndShowsTheServersNoteAsText()
     {
         // Both dashboards post reviews through the shared review code; a per-account addedToEntry and

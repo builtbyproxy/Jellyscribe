@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
@@ -185,7 +186,7 @@ public class PlaybackHandler : IHostedService, IDisposable
                 {
                     _logger.LogError("Failed to sync {Title} (TMDb:{TmdbId}) to Letterboxd for {Username} as {LbUser}: {Message}",
                         e.Item.Name, tmdbId, user.Username, account.LetterboxdUsername, ex.Message);
-                    SyncHistory.Record(new SyncEvent
+                    var failure = new SyncEvent
                     {
                         FilmTitle = e.Item.Name,
                         TmdbId = tmdbId,
@@ -196,7 +197,10 @@ public class PlaybackHandler : IHostedService, IDisposable
                         Error = ex.Message,
                         Source = "playback",
                         PermanentFailure = ex is FilmNotFoundException
-                    });
+                    };
+                    SyncHistory.Record(failure);
+                    await GiveUpNotice.AfterRun(user, account.LetterboxdUsername, new[] { failure },
+                        new Dictionary<int, int?> { [tmdbId] = e.Item.ProductionYear }).ConfigureAwait(false);
                 }
             }
         }
