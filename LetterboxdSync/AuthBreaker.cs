@@ -250,10 +250,11 @@ public static class AuthBreaker
 
     /// <summary>
     /// One-time admin notification for the closed→open transition, written to
-    /// Jellyfin's activity log so it surfaces where operators actually look.
+    /// Jellyfin's activity log so it surfaces where operators actually look, and sent as a
+    /// push notification when an address is saved (<see cref="Notifications"/>).
     /// Callers invoke this only when <see cref="RecordFailure"/> returned true.
-    /// Null activityManager (tests, or DI not available) degrades to a no-op:
-    /// the breaker itself still works, only the notification is skipped.
+    /// A null activityManager (tests, or DI not available) skips only the activity-log
+    /// entry: the breaker itself still works.
     /// </summary>
     public static async System.Threading.Tasks.Task NotifyOpenedAsync(
         MediaBrowser.Model.Activity.IActivityManager? activityManager,
@@ -261,29 +262,34 @@ public static class AuthBreaker
         string letterboxdUsername,
         ILogger logger)
     {
-        if (activityManager == null)
-            return;
-
         var since = GetState(jellyfinUserId.ToString("N"), letterboxdUsername)?.FirstFailureUtc ?? DateTime.UtcNow;
-        try
+        if (activityManager != null)
         {
-            await activityManager.CreateAsync(new Jellyfin.Database.Implementations.Entities.ActivityLog(
-                $"Jellyscribe: Letterboxd login for {letterboxdUsername} is failing; sync paused",
-                "JellyscribeAuthBreakerOpened",
-                jellyfinUserId)
+            try
             {
-                ShortOverview = $"Login has been failing since {since:yyyy-MM-dd HH:mm} UTC.",
-                Overview = $"Letterboxd login for account {letterboxdUsername} has been failing since {since:yyyy-MM-dd HH:mm} UTC. " +
-                           "Syncing for this account is paused until its credentials are updated in Jellyscribe settings. " +
-                           "Jellyscribe also tries one login a day for a week, so a Letterboxd outage clears on its own.",
-                LogSeverity = Microsoft.Extensions.Logging.LogLevel.Warning
-            }).ConfigureAwait(false);
+                await activityManager.CreateAsync(new Jellyfin.Database.Implementations.Entities.ActivityLog(
+                    $"Jellyscribe: Letterboxd login for {letterboxdUsername} is failing; sync paused",
+                    "JellyscribeAuthBreakerOpened",
+                    jellyfinUserId)
+                {
+                    ShortOverview = $"Login has been failing since {since:yyyy-MM-dd HH:mm} UTC.",
+                    Overview = $"Letterboxd login for account {letterboxdUsername} has been failing since {since:yyyy-MM-dd HH:mm} UTC. " +
+                               "Syncing for this account is paused until its credentials are updated in Jellyscribe settings. " +
+                               "Jellyscribe also tries one login a day for a week, so a Letterboxd outage clears on its own.",
+                    LogSeverity = Microsoft.Extensions.Logging.LogLevel.Warning
+                }).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning("Failed to write auth-breaker activity log entry for {Username}: {Message}",
+                    letterboxdUsername, ex.Message);
+            }
         }
-        catch (Exception ex)
-        {
-            logger.LogWarning("Failed to write auth-breaker activity log entry for {Username}: {Message}",
-                letterboxdUsername, ex.Message);
-        }
+
+        // The push notification follows the activity-log entry, so a slow notification server
+        // never delays it. It is sent whether or not the activity log is available, and does
+        // nothing until an admin has saved an address.
+        await Notifications.LetterboxdPausedAsync(jellyfinUserId, letterboxdUsername, since).ConfigureAwait(false);
     }
 
     /// <summary>Credential re-save: close the breaker so the next run attempts login.</summary>

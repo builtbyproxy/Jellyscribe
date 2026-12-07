@@ -10,6 +10,21 @@ export type ReleaseNotes = {
 
 export const releaseNotes: ReleaseNotes[] = [
   {
+    version: '2.16.0',
+    headline: 'Get told when syncing stops',
+    summary:
+      'When a login stops working, syncing for that account stops too, and until now the only signs were a line in Jellyfin\'s activity log and a badge on the dashboard. Admins can now enter an ntfy topic address under Integrations and get a push notification when a Letterboxd login is paused, when Serializd rejects a login, or when Jellyscribe gives up on a film after repeated failures. It is off until you save an address, each problem notifies once rather than on every sync, and a message never contains a password, token or Serializd email address.',
+    highlights: {
+      new: [
+        'Optional push notifications through ntfy for a paused Letterboxd login, a rejected Serializd login, and films the sync has given up on.',
+        'A "Send test" button on the Integrations tab to check the address and access token before saving.',
+      ],
+      improvements: [
+        'The notification access token is stored encrypted, is never sent back to the browser, and is removed when the address changes.',
+      ],
+    },
+  },
+  {
     version: '2.15.2',
     headline: 'Episodes are no longer logged twice as rewatches',
     summary:

@@ -4,7 +4,7 @@ using System.Linq;
 namespace LetterboxdSync.Configuration;
 
 /// <summary>
-/// Secrets (passwords, raw cookies, the Seerr API key) are write-only: no JSON
+/// Secrets (passwords, raw cookies, the Seerr API key, the notification token) are write-only: no JSON
 /// response carries them, so every client saves without them. These rules turn such a save back
 /// into the intended change: an empty value keeps the stored secret, a non-empty one replaces it,
 /// and an explicit clear flag drops it. A stored account secret carries over to the same login
@@ -48,7 +48,13 @@ internal static class SecretMerge
     }
 
     internal static void KeepSecretsFrom(this SerializdAccount incoming, SerializdAccount? stored)
-        => incoming.Password = KeepIfEmpty(incoming.Password, stored?.Password) ?? string.Empty;
+    {
+        // A changed password is a new attempt at the login, so a rejected-login notification may be
+        // sent again without waiting out the daily limit (the hourly floor still applies).
+        if (!string.IsNullOrEmpty(incoming.Password) && !string.Equals(incoming.Password, stored?.Password, StringComparison.Ordinal))
+            NotificationLog.Clear(NotificationLog.SerializdRejectedKey(incoming.Email));
+        incoming.Password = KeepIfEmpty(incoming.Password, stored?.Password) ?? string.Empty;
+    }
 
     /// <summary>Applies the rules to a whole config about to replace <paramref name="stored"/>.</summary>
     internal static void KeepSecretsFrom(this PluginConfiguration incoming, PluginConfiguration stored)
@@ -75,6 +81,14 @@ internal static class SecretMerge
 
         incoming.JellyseerrApiKey = TypedClearedOrKept(incoming.JellyseerrApiKey, incoming.ClearJellyseerrApiKey, stored.JellyseerrApiKey);
         incoming.ClearJellyseerrApiKey = false;
+
+        // A token belongs to the server it was issued for. When the address changes (or is
+        // removed) and no token is typed, the stored one is dropped, so it is never sent to the
+        // new address.
+        var sameAddress = IsStoredUrl(incoming.NotificationUrl, stored.NotificationUrl);
+        incoming.NotificationToken = TypedClearedOrKept(
+            incoming.NotificationToken, incoming.ClearNotificationToken || !sameAddress, stored.NotificationToken);
+        incoming.ClearNotificationToken = false;
     }
 
     /// <summary>
