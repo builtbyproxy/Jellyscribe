@@ -8,6 +8,14 @@
     "category": "General",
     "versions": [
       {
+        "version": "2.16.0.0",
+        "changelog": "When a login stops working, syncing for that account stops too, and until now the only signs were a line in Jellyfin's activity log and a badge on the dashboard. Admins can now enter an ntfy topic address under Integrations and get a push notification when a Letterboxd login is paused, when Serializd rejects a login, or when Jellyscribe gives up on a film after repeated failures. It is off until you save an address, each problem notifies once rather than on every sync, and a message never contains a password, token or Serializd email address.",
+        "targetAbi": "10.11.9.0",
+        "sourceUrl": "https://lbsync-telemetry.lachlanbyoung.workers.dev/dl/v2.16.0/jellyfin-plugin-letterboxd-v2.16.0.zip",
+        "checksum": "a5ee3c26a7c7b849c6e51482c5e9a94d",
+        "timestamp": "2026-12-07T00:24:10Z"
+      },
+      {
         "version": "2.15.2.0",
         "changelog": "On some servers Jellyfin reports the end of a TV episode twice, a second apart, and Jellyscribe logged both to Serializd: a first watch appeared twice in the diary, the second time marked as a rewatch. A repeat that arrives within a few minutes of a logged finish is now ignored, so each watch is logged once, while watching an episode again later is still logged as a rewatch. Entries already duplicated on Serializd are not removed.",
         "targetAbi": "10.11.9.0",
