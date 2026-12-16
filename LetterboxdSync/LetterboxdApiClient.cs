@@ -342,7 +342,9 @@ public class LetterboxdApiClient : ILetterboxdService
                 return ReviewAttachResult.NoEntry;
         }
 
-        var target = onDate.FirstOrDefault(e => !e.HasReview);
+        // The list lags writes the other way too: an entry reviewed moments ago can be listed
+        // without its review, so an entry this server just reviewed counts as reviewed as well.
+        var target = onDate.FirstOrDefault(e => !e.HasReview && !WasJustReviewed(e.Id));
         if (target == null)
             return ReviewAttachResult.AlreadyReviewed;
 
@@ -373,7 +375,39 @@ public class LetterboxdApiClient : ILetterboxdService
         if (error != null)
             throw new Exception($"Letterboxd refused the review update: {LetterboxdHttpClient.Truncate(LetterboxdDiary.WithoutReview(error, reviewText), 300)}");
 
+        RememberReviewed(target.Id);
         return ReviewAttachResult.Attached;
+    }
+
+    /// <summary>How long an entry this server put a review on counts as reviewed, whatever the list says.</summary>
+    internal static readonly TimeSpan ReviewedMemory = TimeSpan.FromMinutes(2);
+
+    // "memberId|entryId" -> when the entry stops being remembered. Shared across instances,
+    // because each review request signs in with a client of its own.
+    private static readonly ConcurrentDictionary<string, DateTime> JustReviewed = new();
+
+    /// <summary>The clock this client reads the reviewed-entry memory with. Tests move it.</summary>
+    internal Func<DateTime> ReviewedClock { get; set; } = () => DateTime.UtcNow;
+
+    /// <summary>Test hook: forget the entries of one member, so parallel test classes keep theirs.</summary>
+    internal static void ResetReviewedMemoryForTesting(string memberId)
+    {
+        foreach (var key in JustReviewed.Keys.Where(k => k.StartsWith(memberId + "|", StringComparison.Ordinal)))
+            JustReviewed.TryRemove(key, out _);
+    }
+
+    private string ReviewedKey(string entryId) => _memberId + "|" + entryId;
+
+    private bool WasJustReviewed(string entryId)
+        => JustReviewed.TryGetValue(ReviewedKey(entryId), out var until) && ReviewedClock() < until;
+
+    private void RememberReviewed(string entryId)
+    {
+        var now = ReviewedClock();
+        // Removed by key and value, so an entry another request has just remembered again stays.
+        foreach (var expired in JustReviewed.Where(e => e.Value <= now))
+            JustReviewed.TryRemove(expired);
+        JustReviewed[ReviewedKey(entryId)] = now + ReviewedMemory;
     }
 
     /// <summary>The wait before reading a film's diary entries a second time. Tests shorten it.</summary>
