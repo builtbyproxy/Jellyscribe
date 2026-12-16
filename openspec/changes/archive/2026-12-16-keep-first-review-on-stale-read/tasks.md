@@ -9,10 +9,10 @@
 
 ## 3. Verification
 
-- [ ] 3.1 Full unit suite
-- [ ] 3.2 The live suite passes on the PR (`integration.yml`)
+- [x] 3.1 Full unit suite (2026-12-16: 1637 passed)
+- [x] 3.2 The live suite passes on the PR (`integration.yml`) (2026-12-16: passed on #217 and again in the v2.16.1 release run)
 
 ## 4. Release plumbing
 
 - [x] 4.1 Bump `AssemblyVersion`/`FileVersion` (patch) in `Directory.Build.props` and `LetterboxdSync/LetterboxdSync.csproj`
-- [ ] 4.2 PR with a `fix:` title, `## Release notes` paragraph and a `site/src/data/release-notes.ts` entry
+- [x] 4.2 PR with a `fix:` title, `## Release notes` paragraph and a `site/src/data/release-notes.ts` entry (2026-12-16: #217)
