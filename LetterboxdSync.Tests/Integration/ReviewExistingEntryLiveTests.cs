@@ -15,7 +15,8 @@ namespace LetterboxdSync.Tests.Integration;
 /// Live check that a review of a film already on the diary goes onto that entry
 /// (<see cref="LetterboxdApiClient.AddReviewToDiaryEntryAsync"/>, a <c>PATCH /log-entry/{id}</c>)
 /// rather than adding a second entry. It logs a film on a fixed past date, adds the review,
-/// and reads the diary back through its own signed requests (not the client's parser). It then
+/// and reads the diary back through its own signed requests (not the client's parser), then once
+/// through the client's list read to prove that shows the review too. It then
 /// deletes only the entries it created and restores the film's watched, liked, watchlist and
 /// rating state, in a finally block so a failed assertion still leaves the account as it was.
 /// The unit tests in ApiClientReviewExistingEntryTests mock the same request and reply shapes.
@@ -84,6 +85,12 @@ public class ReviewExistingEntryLiveTests
             Assert.Contains(marker, entry.Review ?? string.Empty, StringComparison.Ordinal);
             Assert.Equal(3.5, entry.Rating);
             Assert.Equal(before.Count + 1, after.Count);
+
+            // The client's own read of the list shows the review once the list has caught up
+            // (it lags writes by seconds), which proves the live review shape is read as a review.
+            var listed = await PollAsync(() => client.GetMemberLogEntriesAsync(film.FilmId),
+                l => l.Any(e => e.Id == entry.Id && e.HasReview));
+            Assert.Contains(listed, e => e.Id == entry.Id && e.HasReview);
 
             // A second review of the same entry is refused, never written over the first.
             Assert.Equal(ReviewAttachResult.AlreadyReviewed,

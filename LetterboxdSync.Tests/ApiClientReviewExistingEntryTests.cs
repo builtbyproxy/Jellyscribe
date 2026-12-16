@@ -47,9 +47,14 @@ public class ApiClientReviewExistingEntryTests
     private static HttpResponseMessage Json(HttpStatusCode status, string body) => new(status) { Content = new StringContent(body) };
 
     private static async Task<(LetterboxdApiClient Client, List<Sent> Sent)> ClientAsync(
-        string[] entries, HttpStatusCode listStatus = HttpStatusCode.OK, Func<string, HttpResponseMessage>? patch = null)
+        string[] entries, HttpStatusCode listStatus = HttpStatusCode.OK, Func<string, HttpResponseMessage>? patch = null,
+        bool keepReviewedMemory = false)
     {
         LetterboxdApiClient.ResetFilmCacheForTesting(TmdbId);
+        // Each test starts with no remembered reviews. A test that needs a second client of the
+        // same account passes keepReviewedMemory.
+        if (!keepReviewedMemory)
+            LetterboxdApiClient.ResetReviewedMemoryForTesting("mock-member");
         var sent = new List<Sent>();
         var handler = ApiTestHelpers.CreateAuthenticatedHandler(request =>
         {
@@ -176,6 +181,82 @@ public class ApiClientReviewExistingEntryTests
 
         Assert.Equal(ReviewAttachResult.AlreadyReviewed, result);
         Assert.DoesNotContain(sent, s => s.Method != HttpMethod.Get);
+    }
+
+    // The entry list lags writes: these tests keep listing the entry without the review that
+    // was just added, as Letterboxd did in the weekly live check of 2026-12-15.
+    [Fact]
+    public async Task SecondReview_WhileTheListStillShowsNoReview_IsRefused_AndNothingIsSent()
+    {
+        var (client, sent) = await ClientAsync(new[] { Entry("ours", "2024-03-09") });
+        using var owned = client;
+
+        Assert.Equal(ReviewAttachResult.Attached, await client.AddReviewToDiaryEntryAsync(TmdbId, Watched, "First.", false, 4.0));
+        Assert.Equal(ReviewAttachResult.AlreadyReviewed, await client.AddReviewToDiaryEntryAsync(TmdbId, Watched, "Second.", false, null));
+
+        Assert.Contains("First.", Assert.Single(sent, s => s.Method == HttpMethod.Patch).Body);
+    }
+
+    [Fact]
+    public async Task SecondReview_FromAnotherClientOfTheAccount_IsRefusedToo()
+    {
+        var (first, _) = await ClientAsync(new[] { Entry("ours", "2024-03-09") });
+        using var ownedFirst = first;
+        Assert.Equal(ReviewAttachResult.Attached, await first.AddReviewToDiaryEntryAsync(TmdbId, Watched, "First.", false, null));
+
+        var (second, sent) = await ClientAsync(new[] { Entry("ours", "2024-03-09") }, keepReviewedMemory: true);
+        using var ownedSecond = second;
+
+        Assert.Equal(ReviewAttachResult.AlreadyReviewed, await second.AddReviewToDiaryEntryAsync(TmdbId, Watched, "Second.", false, null));
+        Assert.DoesNotContain(sent, s => s.Method == HttpMethod.Patch);
+    }
+
+    [Fact]
+    public async Task TwoEntriesOnThatDate_TheOneJustReviewedIsSkipped()
+    {
+        var (client, sent) = await ClientAsync(new[] { Entry("first", "2024-03-09"), Entry("second", "2024-03-09") });
+        using var owned = client;
+
+        Assert.Equal(ReviewAttachResult.Attached, await client.AddReviewToDiaryEntryAsync(TmdbId, Watched, "One.", false, null));
+        Assert.Equal(ReviewAttachResult.Attached, await client.AddReviewToDiaryEntryAsync(TmdbId, Watched, "Two.", false, null));
+        Assert.Equal(ReviewAttachResult.AlreadyReviewed, await client.AddReviewToDiaryEntryAsync(TmdbId, Watched, "Three.", false, null));
+
+        Assert.Equal(new[] { "/log-entry/first", "/log-entry/second" },
+            sent.Where(s => s.Method == HttpMethod.Patch).Select(s => s.Path[s.Path.IndexOf("/log-entry/", StringComparison.Ordinal)..]));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest, "{}")]
+    [InlineData(HttpStatusCode.OK, "{\"data\":{},\"messages\":[{\"type\":\"Error\",\"code\":\"InvalidRatingValue\",\"title\":\"no\"}]}")]
+    public async Task UpdateLetterboxdDidNotAccept_LeavesTheEntryOpenForARetry(HttpStatusCode status, string reply)
+    {
+        var fail = true;
+        var (client, sent) = await ClientAsync(new[] { Entry("ours", "2024-03-09") },
+            patch: _ => fail ? Json(status, reply) : null!);
+        using var owned = client;
+
+        await Assert.ThrowsAnyAsync<Exception>(() => client.AddReviewToDiaryEntryAsync(TmdbId, Watched, "Words.", false, 4.0));
+        fail = false;
+
+        Assert.Equal(ReviewAttachResult.Attached, await client.AddReviewToDiaryEntryAsync(TmdbId, Watched, "Words.", false, 4.0));
+        Assert.Equal(2, sent.Count(s => s.Method == HttpMethod.Patch));
+    }
+
+    [Fact]
+    public async Task AfterTheMemoryRunsOut_TheListDecidesAgain()
+    {
+        var now = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        var (client, sent) = await ClientAsync(new[] { Entry("ours", "2024-03-09") });
+        using var owned = client;
+        client.ReviewedClock = () => now;
+        Assert.Equal(ReviewAttachResult.Attached, await client.AddReviewToDiaryEntryAsync(TmdbId, Watched, "First.", false, null));
+
+        now += LetterboxdApiClient.ReviewedMemory - TimeSpan.FromSeconds(1);
+        Assert.Equal(ReviewAttachResult.AlreadyReviewed, await client.AddReviewToDiaryEntryAsync(TmdbId, Watched, "Second.", false, null));
+
+        now += TimeSpan.FromSeconds(1);
+        Assert.Equal(ReviewAttachResult.Attached, await client.AddReviewToDiaryEntryAsync(TmdbId, Watched, "Third.", false, null));
+        Assert.Equal(2, sent.Count(s => s.Method == HttpMethod.Patch));
     }
 
     [Fact]
