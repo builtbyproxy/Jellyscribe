@@ -246,25 +246,17 @@ public class ApiClientReviewExistingEntryTests
     public async Task AfterTheMemoryRunsOut_TheListDecidesAgain()
     {
         var now = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
-        var clock = LetterboxdApiClient.ReviewedClock;
-        LetterboxdApiClient.ReviewedClock = () => now;
-        try
-        {
-            var (client, sent) = await ClientAsync(new[] { Entry("ours", "2024-03-09") });
-            using var owned = client;
-            Assert.Equal(ReviewAttachResult.Attached, await client.AddReviewToDiaryEntryAsync(TmdbId, Watched, "First.", false, null));
+        var (client, sent) = await ClientAsync(new[] { Entry("ours", "2024-03-09") });
+        using var owned = client;
+        client.ReviewedClock = () => now;
+        Assert.Equal(ReviewAttachResult.Attached, await client.AddReviewToDiaryEntryAsync(TmdbId, Watched, "First.", false, null));
 
-            now += LetterboxdApiClient.ReviewedMemory - TimeSpan.FromSeconds(1);
-            Assert.Equal(ReviewAttachResult.AlreadyReviewed, await client.AddReviewToDiaryEntryAsync(TmdbId, Watched, "Second.", false, null));
+        now += LetterboxdApiClient.ReviewedMemory - TimeSpan.FromSeconds(1);
+        Assert.Equal(ReviewAttachResult.AlreadyReviewed, await client.AddReviewToDiaryEntryAsync(TmdbId, Watched, "Second.", false, null));
 
-            now += TimeSpan.FromSeconds(1);
-            Assert.Equal(ReviewAttachResult.Attached, await client.AddReviewToDiaryEntryAsync(TmdbId, Watched, "Third.", false, null));
-            Assert.Equal(2, sent.Count(s => s.Method == HttpMethod.Patch));
-        }
-        finally
-        {
-            LetterboxdApiClient.ReviewedClock = clock;
-        }
+        now += TimeSpan.FromSeconds(1);
+        Assert.Equal(ReviewAttachResult.Attached, await client.AddReviewToDiaryEntryAsync(TmdbId, Watched, "Third.", false, null));
+        Assert.Equal(2, sent.Count(s => s.Method == HttpMethod.Patch));
     }
 
     [Fact]

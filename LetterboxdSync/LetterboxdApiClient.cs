@@ -386,8 +386,8 @@ public class LetterboxdApiClient : ILetterboxdService
     // because each review request signs in with a client of its own.
     private static readonly ConcurrentDictionary<string, DateTime> JustReviewed = new();
 
-    /// <summary>The clock the reviewed-entry memory reads. Tests move it.</summary>
-    internal static Func<DateTime> ReviewedClock { get; set; } = () => DateTime.UtcNow;
+    /// <summary>The clock this client reads the reviewed-entry memory with. Tests move it.</summary>
+    internal Func<DateTime> ReviewedClock { get; set; } = () => DateTime.UtcNow;
 
     /// <summary>Test hook: forget the entries of one member, so parallel test classes keep theirs.</summary>
     internal static void ResetReviewedMemoryForTesting(string memberId)
@@ -404,8 +404,9 @@ public class LetterboxdApiClient : ILetterboxdService
     private void RememberReviewed(string entryId)
     {
         var now = ReviewedClock();
+        // Removed by key and value, so an entry another request has just remembered again stays.
         foreach (var expired in JustReviewed.Where(e => e.Value <= now))
-            JustReviewed.TryRemove(expired.Key, out _);
+            JustReviewed.TryRemove(expired);
         JustReviewed[ReviewedKey(entryId)] = now + ReviewedMemory;
     }
 
