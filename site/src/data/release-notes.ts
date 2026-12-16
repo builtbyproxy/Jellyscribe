@@ -10,6 +10,17 @@ export type ReleaseNotes = {
 
 export const releaseNotes: ReleaseNotes[] = [
   {
+    version: '2.16.1',
+    headline: 'A second review no longer replaces the first',
+    summary:
+      'A review of a film that is already in your diary goes on that diary entry, and an entry that has a review is left alone. Letterboxd can take a few seconds to show a new review, and a second review of the same viewing sent in that time was written over the first. Jellyscribe now remembers the entries it has just reviewed, so the second one is refused with the usual message asking you to edit the review on Letterboxd.',
+    highlights: {
+      fixes: [
+        'Sending a second review of the same viewing straight after the first no longer overwrites it.',
+      ],
+    },
+  },
+  {
     version: '2.16.0',
     headline: 'Get told when syncing stops',
     summary:
