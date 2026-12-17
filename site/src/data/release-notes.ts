@@ -10,6 +10,17 @@ export type ReleaseNotes = {
 
 export const releaseNotes: ReleaseNotes[] = [
   {
+    version: '2.16.3',
+    headline: 'Shared Letterboxd accounts get one diary entry per reviewed viewing',
+    summary:
+      'When Letterboxd lists no diary entry for a viewing you review, Jellyscribe posts the review as a new entry on that date. Two Jellyfin users sharing one Letterboxd account who reviewed the same viewing at the same moment each got a new entry, so the diary showed the viewing twice. Those reviews are now handled one at a time, and for two minutes Jellyscribe remembers the entry it has just posted, so the second review is refused with the usual message asking you to edit the review on Letterboxd.',
+    highlights: {
+      fixes: [
+        'Two Jellyfin users on one Letterboxd account reviewing the same viewing at once no longer create two diary entries for it.',
+      ],
+    },
+  },
+  {
     version: '2.16.2',
     headline: 'Shared Letterboxd accounts keep the first review',
     summary:

@@ -674,6 +674,13 @@ public class LetterboxdController : JellyfinUserApiController
                     : request.Date;
                 var addedToEntry = false;
                 string? note = null;
+
+                // Held from the search for the entry until the new entry posted when there is
+                // none: two Jellyfin users may share this Letterboxd account, and the lock above
+                // is per user, so both would find no entry and both would post one (#220).
+                using var memberLock = loggedOn != null
+                    ? await service.HoldReviewLockAsync(request.TmdbId!.Value).ConfigureAwait(false)
+                    : null;
                 if (loggedOn is { } entryDate)
                 {
                     var entryDay = entryDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);

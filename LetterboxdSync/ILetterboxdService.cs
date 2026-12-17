@@ -43,6 +43,14 @@ public interface ILetterboxdService : IDisposable
         bool containsSpoilers, double? rating)
         => Task.FromResult(ReviewAttachResult.Unsupported);
 
+    /// <summary>
+    /// Holds whatever keeps <see cref="AddReviewToDiaryEntryAsync"/> to one review at a time for
+    /// this member and film, until the returned handle is disposed, so the entry a caller posts
+    /// after <see cref="ReviewAttachResult.NoEntry"/> is covered as well. The default holds
+    /// nothing and returns null: the website session never looks for an entry.
+    /// </summary>
+    Task<IDisposable?> HoldReviewLockAsync(int tmdbId) => Task.FromResult<IDisposable?>(null);
+
     Task<List<int>> GetWatchlistTmdbIdsAsync(string username, CancellationToken cancellationToken = default);
 
     Task<List<int>> GetDiaryTmdbIdsAsync(string username);

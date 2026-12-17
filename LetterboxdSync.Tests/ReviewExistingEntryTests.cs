@@ -130,6 +130,38 @@ public class ReviewExistingEntryTests : IDisposable
     }
 
     [Fact]
+    public async Task LoggedFilm_TheMemberLockIsHeld_FromTheSearchForTheEntryUntilAfterTheNewEntryIsPosted()
+    {
+        // Issue #220: released before the post, two Jellyfin users of one account each posted an entry.
+        var steps = new List<string>();
+        var held = Substitute.For<IDisposable>();
+        held.When(h => h.Dispose()).Do(_ => steps.Add("released"));
+        var service = Substitute.For<ILetterboxdService>();
+        service.HoldReviewLockAsync(TmdbId).Returns(_ => { steps.Add("held"); return held; });
+        service.AddReviewToDiaryEntryAsync(Arg.Any<int>(), Arg.Any<DateTime>(), Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<double?>())
+            .Returns(_ => { steps.Add("searched"); return ReviewAttachResult.NoEntry; });
+        service.PostReviewAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<string?>(), Arg.Any<double?>(), Arg.Any<int?>())
+            .Returns(_ => { steps.Add("posted"); return Task.CompletedTask; });
+        using var h = Harness(service);
+        LoggedBySync();
+
+        Assert.IsType<OkObjectResult>(await h.Controller.PostReview(Review()));
+
+        Assert.Equal(new[] { "held", "searched", "posted", "released" }, steps);
+    }
+
+    [Fact]
+    public async Task FilmNotLoggedByThePlugin_HoldsNoMemberLock()
+    {
+        var service = Service(ReviewAttachResult.Attached);
+        using var h = Harness(service);
+
+        Assert.IsType<OkObjectResult>(await h.Controller.PostReview(Review()));
+
+        await service.DidNotReceive().HoldReviewLockAsync(Arg.Any<int>());
+    }
+
+    [Fact]
     public async Task WebsiteSession_CannotEditAnEntry_PostsOnTheViewingDate_AndSaysSo()
     {
         // No setup for AddReviewToDiaryEntryAsync: the website session's answer is the interface default.

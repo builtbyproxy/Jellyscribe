@@ -49,7 +49,7 @@ public class ApiClientReviewExistingEntryTests
 
     private static async Task<(LetterboxdApiClient Client, List<Sent> Sent)> ClientAsync(
         string[] entries, HttpStatusCode listStatus = HttpStatusCode.OK, Func<string, HttpResponseMessage>? patch = null,
-        bool keepReviewedMemory = false)
+        bool keepReviewedMemory = false, Func<string, HttpResponseMessage>? post = null)
     {
         LetterboxdApiClient.ResetFilmCacheForTesting(TmdbId);
         // Each test starts with no remembered reviews. A test that needs a second client of the
@@ -82,6 +82,8 @@ public class ApiClientReviewExistingEntryTests
                 return Json(listStatus, listStatus == HttpStatusCode.OK ? $"{{\"items\":[{string.Join(',', entries)}]}}" : "{}");
             if (path.Contains("/log-entry/", StringComparison.Ordinal) && request.Method == HttpMethod.Patch)
                 return patch?.Invoke(body!) ?? Json(HttpStatusCode.OK, $"{{\"data\":{entries.Last()},\"messages\":[]}}");
+            if (path.EndsWith("/log-entries", StringComparison.Ordinal) && request.Method == HttpMethod.Post && post != null)
+                return post(body!);
             return new HttpResponseMessage(HttpStatusCode.NotFound);
         });
 
@@ -348,6 +350,156 @@ public class ApiClientReviewExistingEntryTests
         }
 
         Assert.Equal(ReviewAttachResult.Attached, await waiting);
+    }
+
+    // What POST Review does with a client: hold the member lock, look for the entry, and post a
+    // new one on the viewing date when Letterboxd lists none.
+    private static async Task<ReviewAttachResult> ReviewAsTheControllerDoesAsync(LetterboxdApiClient client, string text)
+    {
+        using var held = await client.HoldReviewLockAsync(TmdbId);
+        var outcome = await client.AddReviewToDiaryEntryAsync(TmdbId, Watched, text, false, null);
+        if (outcome == ReviewAttachResult.NoEntry)
+            await client.PostReviewAsync("12-angry-men", text, false, false, "2024-03-09", null, TmdbId);
+        return outcome;
+    }
+
+    [Fact]
+    public async Task TwoClientsOfOneAccount_ReviewingAnUnlistedViewingTogether_PostOneEntry()
+    {
+        // Issue #220: both found no entry, and both posted a new one. The list never shows the
+        // new entry here, as when Letterboxd's reads lag the write.
+        using var firstIsPosting = new SemaphoreSlim(0);
+        using var letFirstFinish = new ManualResetEventSlim();
+        var posts = 0;
+        HttpResponseMessage Held(string _)
+        {
+            Interlocked.Increment(ref posts);
+            firstIsPosting.Release();
+            Assert.True(letFirstFinish.Wait(TimeSpan.FromSeconds(30)));
+            return Json(HttpStatusCode.OK, Entry("new", "2024-03-09", reviewLbml: "First."));
+        }
+
+        var (first, _) = await ClientAsync(Array.Empty<string>(), post: Held);
+        using var ownedFirst = first;
+        var (second, secondSent) = await ClientAsync(Array.Empty<string>(), post: Held, keepReviewedMemory: true);
+        using var ownedSecond = second;
+
+        var one = Task.Run(() => ReviewAsTheControllerDoesAsync(first, "First."));
+        Assert.True(await firstIsPosting.WaitAsync(TimeSpan.FromSeconds(30)));
+        var two = Task.Run(() => ReviewAsTheControllerDoesAsync(second, "Second."));
+
+        // The second has had time to read the list and post, had nothing stopped it.
+        await Task.Delay(300);
+        Assert.False(two.IsCompleted);
+        Assert.Empty(secondSent);
+
+        letFirstFinish.Set();
+        Assert.Equal(ReviewAttachResult.NoEntry, await one);
+        Assert.Equal(ReviewAttachResult.AlreadyReviewed, await two);
+        Assert.Equal(1, Volatile.Read(ref posts));
+        // The remembered post also spares the second read of the list.
+        Assert.Single(secondSent, s => s.Method == HttpMethod.Get);
+    }
+
+    [Fact]
+    public async Task TwoClientsOfOneAccount_WhenTheFirstPostFails_TheSecondIsPosted()
+    {
+        using var firstIsPosting = new SemaphoreSlim(0);
+        using var letFirstFinish = new ManualResetEventSlim();
+
+        var (first, _) = await ClientAsync(Array.Empty<string>(), post: _ =>
+        {
+            firstIsPosting.Release();
+            Assert.True(letFirstFinish.Wait(TimeSpan.FromSeconds(30)));
+            return Json(HttpStatusCode.InternalServerError, "{}");
+        });
+        using var ownedFirst = first;
+        var (second, secondSent) = await ClientAsync(Array.Empty<string>(), keepReviewedMemory: true,
+            post: _ => Json(HttpStatusCode.OK, Entry("new", "2024-03-09", reviewLbml: "Second.")));
+        using var ownedSecond = second;
+
+        var one = Task.Run(() => ReviewAsTheControllerDoesAsync(first, "First."));
+        Assert.True(await firstIsPosting.WaitAsync(TimeSpan.FromSeconds(30)));
+        var two = Task.Run(() => ReviewAsTheControllerDoesAsync(second, "Second."));
+
+        await Task.Delay(300);
+        Assert.False(two.IsCompleted);
+
+        letFirstFinish.Set();
+        Assert.Contains("Failed to post review", (await Assert.ThrowsAnyAsync<Exception>(() => one)).Message);
+        Assert.Equal(ReviewAttachResult.NoEntry, await two);
+        Assert.Contains("Second.", Assert.Single(secondSent, s => s.Method == HttpMethod.Post).Body);
+    }
+
+    [Fact]
+    public async Task APostedReviewEntry_IsRememberedForTwoMinutes_WhileTheListDoesNotShowIt()
+    {
+        var now = new DateTime(2026, 12, 17, 9, 0, 0, DateTimeKind.Utc);
+        var (first, _) = await ClientAsync(Array.Empty<string>(),
+            post: _ => Json(HttpStatusCode.OK, Entry("new", "2024-03-09", reviewLbml: "First.")));
+        using var ownedFirst = first;
+        first.ReviewedClock = () => now;
+        Assert.Equal(ReviewAttachResult.NoEntry, await ReviewAsTheControllerDoesAsync(first, "First."));
+
+        var (second, _) = await ClientAsync(Array.Empty<string>(), keepReviewedMemory: true);
+        using var ownedSecond = second;
+        second.ReviewedClock = () => now + LetterboxdApiClient.ReviewedMemory - TimeSpan.FromSeconds(1);
+        Assert.Equal(ReviewAttachResult.AlreadyReviewed, await second.AddReviewToDiaryEntryAsync(TmdbId, Watched, "Second.", false, null));
+        // Another date of the same film is not remembered.
+        Assert.Equal(ReviewAttachResult.NoEntry, await second.AddReviewToDiaryEntryAsync(TmdbId, Watched.AddDays(1), "Second.", false, null));
+
+        second.ReviewedClock = () => now + LetterboxdApiClient.ReviewedMemory;
+        Assert.Equal(ReviewAttachResult.NoEntry, await second.AddReviewToDiaryEntryAsync(TmdbId, Watched, "Second.", false, null));
+    }
+
+    [Fact]
+    public async Task APostedReviewEntry_ListedWithoutItsReview_IsNotWrittenOver()
+    {
+        var (first, _) = await ClientAsync(Array.Empty<string>(),
+            post: _ => Json(HttpStatusCode.OK, Entry("new", "2024-03-09", reviewLbml: "First.")));
+        using var ownedFirst = first;
+        Assert.Equal(ReviewAttachResult.NoEntry, await ReviewAsTheControllerDoesAsync(first, "First."));
+
+        var (second, secondSent) = await ClientAsync(new[] { Entry("new", "2024-03-09") }, keepReviewedMemory: true);
+        using var ownedSecond = second;
+
+        Assert.Equal(ReviewAttachResult.AlreadyReviewed, await ReviewAsTheControllerDoesAsync(second, "Second."));
+        Assert.DoesNotContain(secondSent, s => s.Method != HttpMethod.Get);
+    }
+
+    [Fact]
+    public async Task AnEntryPostedWithoutAReview_IsNotRemembered()
+    {
+        var (client, _) = await ClientAsync(Array.Empty<string>(),
+            post: _ => Json(HttpStatusCode.OK, Entry("new", "2024-03-09")));
+        using var owned = client;
+
+        await client.PostReviewAsync("12-angry-men", null, false, false, "2024-03-09", 4.0, TmdbId);
+
+        Assert.Equal(ReviewAttachResult.NoEntry, await client.AddReviewToDiaryEntryAsync(TmdbId, Watched, "Words.", false, null));
+    }
+
+    [Fact]
+    public async Task TheHeldLock_IsReleasedWhenItsHandleIsDisposed_AndOnlyThen()
+    {
+        var (client, _) = await ClientAsync(new[] { Entry("ours", "2024-03-09") });
+        using var owned = client;
+        var (other, _) = await ClientAsync(new[] { Entry("ours", "2024-03-09") }, keepReviewedMemory: true);
+        using var ownedOther = other;
+
+        Task<ReviewAttachResult> waiting;
+        using (await client.HoldReviewLockAsync(TmdbId))
+        {
+            // Holding it twice takes nothing more, and the holder's own review does not wait.
+            Assert.Null(await client.HoldReviewLockAsync(TmdbId));
+            Assert.Equal(ReviewAttachResult.Attached, await client.AddReviewToDiaryEntryAsync(TmdbId, Watched, "First.", false, null));
+
+            waiting = Task.Run(() => other.AddReviewToDiaryEntryAsync(TmdbId, Watched, "Second.", false, null));
+            await Task.Delay(300);
+            Assert.False(waiting.IsCompleted);
+        }
+
+        Assert.Equal(ReviewAttachResult.AlreadyReviewed, await waiting);
     }
 
     [Fact]
