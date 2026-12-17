@@ -396,6 +396,48 @@ public sealed class RatingSyncHandler : IHostedService, IDisposable
         _pending.TryAdd(key, failed with { DueUtc = UtcNow() + RetryDelay * failed.Attempt, Attempt = failed.Attempt + 1 });
     }
 
+    /// <summary>
+    /// A rating given within this many days of the watch this server logged also goes on that
+    /// diary entry. Rating a film the moment it ends lands seconds after the playback sync has
+    /// already logged the watch without stars; a rating weeks later is a rating of the film, not
+    /// of that viewing.
+    /// </summary>
+    internal static readonly TimeSpan DiaryEntryWindow = TimeSpan.FromDays(2);
+
+    /// <summary>
+    /// After the film rating is set, puts the same rating on the diary entry this server logged
+    /// for the film when that viewing is recent. Never throws: the film rating has landed, and a
+    /// failure here must not retry the push or count against the diary sync.
+    /// </summary>
+    private async Task RateRecentDiaryEntryAsync(ILetterboxdService service, string username, string lbUser, string? title,
+        int tmdbId, string filmId, double stars, double? previous, CancellationToken ct)
+    {
+        var viewed = SyncHistory.GetLastSuccessfulSyncDate(username, tmdbId, lbUser);
+        if (viewed == null)
+            return;
+
+        var today = Helpers.ToLocalViewingDate(UtcNow()).Date;
+        if (viewed.Value.Date > today || today - viewed.Value.Date > DiaryEntryWindow)
+            return;
+
+        try
+        {
+            var updated = await service.RateDiaryEntriesAsync(filmId, viewed.Value.Date, stars, previous, ct).ConfigureAwait(false);
+            if (updated > 0)
+                _logger.LogInformation("Rated the {Date} diary entry of {Title} {Stars} stars on Letterboxd as {LbUser}",
+                    viewed.Value.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), title, stars, lbUser);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("The film rating on {Title} reached Letterboxd as {LbUser}, but its diary entry could not be rated: {Message}",
+                title, lbUser, ex.Message);
+        }
+    }
+
     /// <summary>Returns true when at least one account should be retried.</summary>
     private async Task<bool> PushAsync(Guid userId, Guid itemId, double jellyfinRating, PushPass pass, CancellationToken ct)
     {
@@ -484,7 +526,10 @@ public sealed class RatingSyncHandler : IHostedService, IDisposable
                 var film = await service.LookupFilmByTmdbIdAsync(tmdbId, ct).ConfigureAwait(false);
                 await service.SetFilmRatingAsync(film.Slug, film.FilmId, stars.Value, ct).ConfigureAwait(false);
 
+                var previous = RatingPushStore.GetLastPushed(userIdN, account.LetterboxdUsername, tmdbId);
                 RatingPushStore.RecordPushed(userIdN, account.LetterboxdUsername, tmdbId, stars.Value);
+                await RateRecentDiaryEntryAsync(service, user.Username ?? string.Empty, account.LetterboxdUsername, item.Name,
+                    tmdbId, film.FilmId, stars.Value, previous, ct).ConfigureAwait(false);
                 SyncHistory.Record(new SyncEvent
                 {
                     FilmTitle = $"{item.Name} · Rated {stars.Value.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)} stars",

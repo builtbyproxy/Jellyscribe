@@ -38,6 +38,8 @@ public class RatingSyncHandlerTests : IDisposable
     private readonly Movie _movie;
     private DateTime _now = new(2026, 10, 4, 12, 0, 0, DateTimeKind.Utc);
     private readonly List<(string Slug, string FilmId, double Rating, string Account)> _pushes = new();
+    private readonly List<(string FilmId, DateTime Date, double Rating, double? Previous, string Account)> _entryRatings = new();
+    private Func<Task<int>>? _entryRatingResult;
     private int _factoryCalls;
 
     public RatingSyncHandlerTests()
@@ -79,6 +81,13 @@ public class RatingSyncHandlerTests : IDisposable
                 {
                     lock (_pushes) _pushes.Add((ci.ArgAt<string>(0), ci.ArgAt<string>(1), ci.ArgAt<double>(2), username));
                     return Task.CompletedTask;
+                });
+            service.RateDiaryEntriesAsync(Arg.Any<string>(), Arg.Any<DateTime>(), Arg.Any<double>(), Arg.Any<double?>(), Arg.Any<CancellationToken>())
+                .Returns(ci =>
+                {
+                    lock (_entryRatings)
+                        _entryRatings.Add((ci.ArgAt<string>(0), ci.ArgAt<DateTime>(1), ci.ArgAt<double>(2), ci.ArgAt<double?>(3), username));
+                    return _entryRatingResult?.Invoke() ?? Task.FromResult(1);
                 });
             return Task.FromResult(service);
         };
@@ -782,5 +791,112 @@ public class RatingSyncHandlerTests : IDisposable
         var stop = _handler.StopAsync(CancellationToken.None);
         Assert.Same(stop, await Task.WhenAny(stop, Task.Delay(TimeSpan.FromSeconds(5))));
         _userDataManager.Received(1).UserDataSaved -= Arg.Any<EventHandler<UserDataSaveEventArgs>>();
+    }
+
+    // A watch logged at playback stop is on the diary before the user rates the film, so the
+    // rating that follows also goes on that diary entry, not only on the film.
+    private void LoggedWatch(DateTime viewingDate, string account = "lb-user") => SyncHistory.Record(new SyncEvent
+    {
+        FilmTitle = "Sinners",
+        FilmSlug = "sinners-2025",
+        TmdbId = TmdbId,
+        Username = "lachlan",
+        Account = account,
+        Timestamp = _now,
+        ViewingDate = viewingDate,
+        Status = SyncStatus.Success,
+        Source = "playback"
+    });
+
+    private DateTime Today => Helpers.ToLocalViewingDate(_now).Date;
+
+    [Fact]
+    public async Task RatingRightAfterTheWatchWasLogged_AlsoRatesThatDiaryEntry()
+    {
+        AddAccount();
+        LoggedWatch(Today);
+        Save(8);
+        await DrainAfterWindow();
+
+        Assert.Single(_pushes);
+        var entry = Assert.Single(_entryRatings);
+        Assert.Equal(("KQMM", Today, 4.0, (double?)null, "lb-user"), entry);
+        Assert.Equal(4.0, RatingPushStore.GetLastPushed(UserId, "lb-user", TmdbId));
+    }
+
+    [Fact]
+    public async Task ChangedRating_PassesThePreviousValue_SoTheEntryFollows()
+    {
+        AddAccount();
+        LoggedWatch(Today);
+        Save(8);
+        await DrainAfterWindow();
+        Save(6);
+        await DrainAfterWindow();
+
+        Assert.Equal(2, _entryRatings.Count);
+        Assert.Equal((3.0, (double?)4.0), (_entryRatings[1].Rating, _entryRatings[1].Previous));
+    }
+
+    [Fact]
+    public async Task WatchLoggedYesterday_IsStillInsideTheWindow()
+    {
+        AddAccount();
+        LoggedWatch(Today.AddDays(-1));
+        Save(8);
+        await DrainAfterWindow();
+
+        Assert.Equal(Today.AddDays(-1), Assert.Single(_entryRatings).Date);
+    }
+
+    [Fact]
+    public async Task WatchLoggedLongAgo_RatesTheFilmOnly()
+    {
+        AddAccount();
+        LoggedWatch(Today.AddDays(-3));
+        Save(8);
+        await DrainAfterWindow();
+
+        Assert.Single(_pushes);
+        Assert.Empty(_entryRatings);
+    }
+
+    [Fact]
+    public async Task NoLoggedWatch_RatesTheFilmOnly()
+    {
+        AddAccount();
+        Save(8);
+        await DrainAfterWindow();
+
+        Assert.Single(_pushes);
+        Assert.Empty(_entryRatings);
+    }
+
+    [Fact]
+    public async Task WatchLoggedForAnotherAccount_DoesNotRateThisAccountsEntry()
+    {
+        AddAccount();
+        LoggedWatch(Today, account: "someone-else");
+        Save(8);
+        await DrainAfterWindow();
+
+        Assert.Single(_pushes);
+        Assert.Empty(_entryRatings);
+    }
+
+    [Fact]
+    public async Task EntryRatingFails_TheFilmRatingStaysPushed_AndNothingIsRetried()
+    {
+        AddAccount();
+        LoggedWatch(Today);
+        _entryRatingResult = () => Task.FromException<int>(new Exception("Letterboxd 503"));
+        Save(8);
+        await DrainAfterWindow();
+
+        Assert.Single(_pushes);
+        Assert.Single(_entryRatings);
+        Assert.Equal(0, _handler.PendingCount);
+        Assert.Equal(4.0, RatingPushStore.GetLastPushed(UserId, "lb-user", TmdbId));
+        Assert.DoesNotContain(SyncHistory.GetPage(0, 10, "lachlan").Events, e => e.Status == SyncStatus.Failed);
     }
 }

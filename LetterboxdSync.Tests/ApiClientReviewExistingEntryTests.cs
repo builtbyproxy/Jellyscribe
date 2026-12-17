@@ -589,7 +589,7 @@ public class ApiClientReviewExistingEntryTests
     }
 
     [Fact]
-    public async Task ListedEntries_AreReadWithTheirDateAndWhetherTheyHaveAReview()
+    public async Task ListedEntries_AreReadWithTheirDateRatingAndWhetherTheyHaveAReview()
     {
         var (client, _) = await ClientAsync(new[]
         {
@@ -602,7 +602,7 @@ public class ApiClientReviewExistingEntryTests
 
         Assert.Equal(new[]
         {
-            new LetterboxdApiClient.LogEntrySummary("a", Watched, true),
+            new LetterboxdApiClient.LogEntrySummary("a", Watched, true, 4.0),
             new LetterboxdApiClient.LogEntrySummary("b", Watched.AddDays(1), false),
         }, entries);
     }

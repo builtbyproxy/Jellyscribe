@@ -10,6 +10,17 @@ export type ReleaseNotes = {
 
 export const releaseNotes: ReleaseNotes[] = [
   {
+    version: '2.16.4',
+    headline: 'Rating a film right after it ends now shows on the diary entry',
+    summary:
+      'A film you finish is logged to your Letterboxd diary the moment playback stops, before you have rated it. A rating given straight afterwards reached your film rating but not that diary entry, so the diary showed the viewing without stars. When you rate a film within two days of a watch Jellyscribe logged, the rating now goes on that diary entry as well. An entry you rated on Letterboxd yourself is left as it is.',
+    highlights: {
+      fixes: [
+        'A rating given just after watching now appears on that viewing\'s diary entry, not only on the film.',
+      ],
+    },
+  },
+  {
     version: '2.16.3',
     headline: 'Shared Letterboxd accounts get one diary entry per reviewed viewing',
     summary:
