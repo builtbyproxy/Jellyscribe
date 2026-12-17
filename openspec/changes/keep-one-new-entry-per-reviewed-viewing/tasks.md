@@ -15,4 +15,4 @@
 - [x] 3.1 Bump `AssemblyVersion`/`FileVersion` (patch) in `Directory.Build.props` and `LetterboxdSync/LetterboxdSync.csproj`
 - [x] 3.2 `site/src/data/release-notes.ts` entry
 - [x] 3.3 `CLAUDE.md`: the `POST Review` paragraph
-- [ ] 3.4 PR with a `fix:` title and a `## Release notes` paragraph
+- [x] 3.4 PR with a `fix:` title and a `## Release notes` paragraph (2026-12-17: #223)
