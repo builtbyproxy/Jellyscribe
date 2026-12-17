@@ -8,6 +8,14 @@
     "category": "General",
     "versions": [
       {
+        "version": "2.16.2.0",
+        "changelog": "When two Jellyfin users share one Letterboxd account and both review the same viewing at the same moment, the second review could replace the first. Reviews of a film for one Letterboxd account are now added one at a time, so the second no longer replaces the first: it goes on another diary entry for that day if there is one, and is otherwise refused with the usual message asking you to edit the review on Letterboxd.",
+        "targetAbi": "10.11.9.0",
+        "sourceUrl": "https://lbsync-telemetry.lachlanbyoung.workers.dev/dl/v2.16.2/jellyfin-plugin-letterboxd-v2.16.2.zip",
+        "checksum": "d9352efef86acec1e0d0d23d89d8366d",
+        "timestamp": "2026-12-17T00:54:30Z"
+      },
+      {
         "version": "2.16.1.0",
         "changelog": "A review of a film that is already in your diary goes on that diary entry, and an entry that already has a review is left alone. Letterboxd can take a few seconds to show a new review, and a second review of the same viewing sent in that time was written over the first. Jellyscribe now remembers the entries it has just reviewed, so the second review is refused with the usual message asking you to edit the review on Letterboxd.",
         "targetAbi": "10.11.9.0",
