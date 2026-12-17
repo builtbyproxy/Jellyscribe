@@ -331,6 +331,12 @@ public class LetterboxdApiClient : ILetterboxdService
         EnsureAuthenticated();
 
         var film = await LookupFilmByTmdbIdAsync(tmdbId).ConfigureAwait(false);
+
+        // One review at a time per member and film, from the read of the entries to the
+        // remembering below. The caller's own lock is per Jellyfin user, and two users may share
+        // this Letterboxd account: without this, both read "no review" and both send theirs.
+        using var reviewLock = await FilmSyncLock.AcquireAsync(ReviewLockKey(_memberId, film.FilmId)).ConfigureAwait(false);
+
         var onDate = await EntriesOnAsync(film.FilmId, diaryDate).ConfigureAwait(false);
         if (onDate.Count == 0)
         {
@@ -378,6 +384,9 @@ public class LetterboxdApiClient : ILetterboxdService
         RememberReviewed(target.Id);
         return ReviewAttachResult.Attached;
     }
+
+    /// <summary>The <see cref="FilmSyncLock"/> key for reviews of one film by one Letterboxd member.</summary>
+    internal static string ReviewLockKey(string memberId, string filmLid) => $"review\n{memberId}\n{filmLid}";
 
     /// <summary>How long an entry this server put a review on counts as reviewed, whatever the list says.</summary>
     internal static readonly TimeSpan ReviewedMemory = TimeSpan.FromMinutes(2);

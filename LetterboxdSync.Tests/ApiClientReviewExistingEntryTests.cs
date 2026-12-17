@@ -4,6 +4,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -257,6 +258,96 @@ public class ApiClientReviewExistingEntryTests
         now += TimeSpan.FromSeconds(1);
         Assert.Equal(ReviewAttachResult.Attached, await client.AddReviewToDiaryEntryAsync(TmdbId, Watched, "Third.", false, null));
         Assert.Equal(2, sent.Count(s => s.Method == HttpMethod.Patch));
+    }
+
+    // Two Jellyfin users can share one Letterboxd account, and each review request has a client
+    // of its own. The first update is held open here, as a slow reply from Letterboxd would.
+    [Fact]
+    public async Task TwoClientsOfOneAccount_ReviewingTogether_SendOneUpdate_AndTheSecondIsRefused()
+    {
+        using var firstIsUpdating = new SemaphoreSlim(0);
+        using var letFirstFinish = new ManualResetEventSlim();
+        var updates = 0;
+        HttpResponseMessage Held(string _)
+        {
+            Interlocked.Increment(ref updates);
+            firstIsUpdating.Release();
+            Assert.True(letFirstFinish.Wait(TimeSpan.FromSeconds(30)));
+            return null!; // null: ClientAsync answers with its default accepted reply
+        }
+
+        var (first, _) = await ClientAsync(new[] { Entry("ours", "2024-03-09") }, patch: Held);
+        using var ownedFirst = first;
+        var (second, _) = await ClientAsync(new[] { Entry("ours", "2024-03-09") }, patch: Held);
+        using var ownedSecond = second;
+
+        var one = Task.Run(() => first.AddReviewToDiaryEntryAsync(TmdbId, Watched, "First.", false, null));
+        Assert.True(await firstIsUpdating.WaitAsync(TimeSpan.FromSeconds(30)));
+        var two = Task.Run(() => second.AddReviewToDiaryEntryAsync(TmdbId, Watched, "Second.", false, null));
+
+        // The second has had time to read the list and send its update, had nothing stopped it.
+        await Task.Delay(300);
+        Assert.False(two.IsCompleted);
+        Assert.Equal(1, Volatile.Read(ref updates));
+
+        letFirstFinish.Set();
+        Assert.Equal(ReviewAttachResult.Attached, await one);
+        Assert.Equal(ReviewAttachResult.AlreadyReviewed, await two);
+        Assert.Equal(1, Volatile.Read(ref updates));
+    }
+
+    [Fact]
+    public async Task TwoClientsOfOneAccount_WhenTheFirstUpdateFails_TheSecondIsSent()
+    {
+        using var firstIsUpdating = new SemaphoreSlim(0);
+        using var letFirstFinish = new ManualResetEventSlim();
+
+        var (first, _) = await ClientAsync(new[] { Entry("ours", "2024-03-09") }, patch: _ =>
+        {
+            firstIsUpdating.Release();
+            Assert.True(letFirstFinish.Wait(TimeSpan.FromSeconds(30)));
+            return Json(HttpStatusCode.InternalServerError, "{}");
+        });
+        using var ownedFirst = first;
+        var (second, secondSent) = await ClientAsync(new[] { Entry("ours", "2024-03-09") });
+        using var ownedSecond = second;
+
+        var one = Task.Run(() => first.AddReviewToDiaryEntryAsync(TmdbId, Watched, "First.", false, null));
+        Assert.True(await firstIsUpdating.WaitAsync(TimeSpan.FromSeconds(30)));
+        var two = Task.Run(() => second.AddReviewToDiaryEntryAsync(TmdbId, Watched, "Second.", false, null));
+
+        // The second waits for the first to end before it reads or sends anything.
+        await Task.Delay(300);
+        Assert.False(two.IsCompleted);
+        Assert.DoesNotContain(secondSent, s => s.Method == HttpMethod.Patch);
+
+        letFirstFinish.Set();
+        Assert.Contains("Failed to add the review", (await Assert.ThrowsAnyAsync<Exception>(() => one)).Message);
+        Assert.Equal(ReviewAttachResult.Attached, await two);
+        Assert.Contains("Second.", Assert.Single(secondSent, s => s.Method == HttpMethod.Patch).Body);
+    }
+
+    [Fact]
+    public async Task AReviewWaits_OnlyForReviewsOfTheSameFilmByTheSameMember()
+    {
+        var (client, _) = await ClientAsync(new[] { Entry("ours", "2024-03-09") });
+        using var owned = client;
+
+        // Another film and another member are being reviewed: neither is waited for.
+        using (await FilmSyncLock.AcquireAsync(LetterboxdApiClient.ReviewLockKey("mock-member", "another-film")))
+        using (await FilmSyncLock.AcquireAsync(LetterboxdApiClient.ReviewLockKey("another-member", Lid)))
+            Assert.Equal(ReviewAttachResult.Attached, await client.AddReviewToDiaryEntryAsync(TmdbId, Watched, "First.", false, null));
+
+        LetterboxdApiClient.ResetReviewedMemoryForTesting("mock-member");
+        Task<ReviewAttachResult> waiting;
+        using (await FilmSyncLock.AcquireAsync(LetterboxdApiClient.ReviewLockKey("mock-member", Lid)))
+        {
+            waiting = Task.Run(() => client.AddReviewToDiaryEntryAsync(TmdbId, Watched, "Again.", false, null));
+            await Task.Delay(300);
+            Assert.False(waiting.IsCompleted);
+        }
+
+        Assert.Equal(ReviewAttachResult.Attached, await waiting);
     }
 
     [Fact]

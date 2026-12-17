@@ -10,6 +10,17 @@ export type ReleaseNotes = {
 
 export const releaseNotes: ReleaseNotes[] = [
   {
+    version: '2.16.2',
+    headline: 'Shared Letterboxd accounts keep the first review',
+    summary:
+      'When two Jellyfin users share one Letterboxd account and both review the same viewing at the same moment, the second review could replace the first. Reviews of a film for one Letterboxd account are now added one at a time, so the second no longer replaces the first: it goes on another diary entry for that day if there is one, and is otherwise refused with the usual message asking you to edit the review on Letterboxd.',
+    highlights: {
+      fixes: [
+        'Two Jellyfin users on one Letterboxd account reviewing the same viewing at once no longer overwrite each other.',
+      ],
+    },
+  },
+  {
     version: '2.16.1',
     headline: 'A second review no longer replaces the first',
     summary:
