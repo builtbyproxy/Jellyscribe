@@ -51,6 +51,8 @@ public class SyncReliabilityTests : IDisposable
         new Plugin(paths, xml);
 
         SyncHistory.DataPathOverride = Path.Combine(_tempDir, "sync-history.jsonl");
+        RatingPushStore.DataPathOverride = Path.Combine(_tempDir, "rating-pushes.jsonl");
+        RatingPushStore.ResetForTesting();
         SyncHistory.ResetForTesting();
         AuthBreaker.DataPathOverride = Path.Combine(_tempDir, "auth-breaker.json");
         AuthBreaker.ResetForTesting();
@@ -64,6 +66,8 @@ public class SyncReliabilityTests : IDisposable
         LetterboxdSyncRunner.FilmPause = LetterboxdSyncRunner.DefaultFilmPause;
         LetterboxdServiceFactory.OverrideForTesting = null;
         SyncHistory.DataPathOverride = null;
+        RatingPushStore.DataPathOverride = null;
+        RatingPushStore.ResetForTesting();
         SyncHistory.ResetForTesting();
         AuthBreaker.DataPathOverride = null;
         AuthBreaker.ResetForTesting();

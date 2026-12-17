@@ -48,6 +48,8 @@ public class LetterboxdSyncRunnerTests : IDisposable
         // Isolate SyncHistory I/O per test so the diary-import suppression check
         // doesn't see stale events from other tests.
         SyncHistory.DataPathOverride = Path.Combine(_tempDir, "sync-history.jsonl");
+        RatingPushStore.DataPathOverride = Path.Combine(_tempDir, "rating-pushes.jsonl");
+        RatingPushStore.ResetForTesting();
         SyncHistory.ResetForTesting();
 
         _userManager = Substitute.For<IUserManager>();
@@ -61,6 +63,8 @@ public class LetterboxdSyncRunnerTests : IDisposable
     {
         LetterboxdServiceFactory.OverrideForTesting = null;
         SyncHistory.DataPathOverride = null;
+        RatingPushStore.DataPathOverride = null;
+        RatingPushStore.ResetForTesting();
         SyncHistory.ResetForTesting();
         try { if (Directory.Exists(_tempDir)) Directory.Delete(_tempDir, true); } catch { }
     }
@@ -985,5 +989,74 @@ public class LetterboxdSyncRunnerTests : IDisposable
         await service.DidNotReceive().MarkAsWatchedAsync(
             Arg.Any<string>(), Arg.Any<string>(), Arg.Any<DateTime?>(), Arg.Any<bool>(),
             Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<double?>());
+    }
+    // A rating set before the first play goes onto the diary entry, which also sets the member's
+    // film rating. Recording it as pushed lets a later change find and follow that entry.
+    [Fact]
+    public async Task TryRunForUserAsync_WatchLoggedWithRating_RecordsThatRatingAsPushed()
+    {
+        var (user, userId) = MakeUser("lachlan");
+        _userManager.GetUsers().Returns(new[] { user });
+        AddAccount(userId);
+
+        var movie = MakeMovie(1233413);
+        _libraryManager.GetItemList(Arg.Any<InternalItemsQuery>()).Returns(new List<BaseItem> { movie });
+        _userDataManager.GetUserData(user, movie).Returns(
+            new UserItemData { Key = "k", Played = true, LastPlayedDate = DateTime.UtcNow, Rating = 8.0 });
+
+        var service = Substitute.For<ILetterboxdService>();
+        service.LookupFilmByTmdbIdAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new FilmResult("sinners-2025", "KQMM", "PROD-1"));
+        service.GetDiaryInfoAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(new DiaryInfo(null, false));
+        LetterboxdServiceFactory.OverrideForTesting = (_, _, _, _, _) => Task.FromResult(service);
+
+        LetterboxdSyncRunner.FilmPause = _ => Task.CompletedTask;
+        try
+        {
+            Assert.True(await _runner.TryRunForUserAsync(userId, "test", new Progress<double>(), CancellationToken.None));
+        }
+        finally
+        {
+            LetterboxdSyncRunner.FilmPause = LetterboxdSyncRunner.DefaultFilmPause;
+        }
+
+        await service.Received(1).MarkAsWatchedAsync("sinners-2025", "KQMM", Arg.Any<DateTime?>(), Arg.Any<bool>(),
+            "PROD-1", false, 4.0, Arg.Any<CancellationToken>());
+        Assert.Equal(4.0, RatingPushStore.GetLastPushed(userId, "lb-user", 1233413));
+    }
+
+    [Fact]
+    public async Task TryRunForUserAsync_WatchLoggedWithoutRating_RecordsNothingAsPushed()
+    {
+        var (user, userId) = MakeUser("lachlan");
+        _userManager.GetUsers().Returns(new[] { user });
+        AddAccount(userId);
+
+        var movie = MakeMovie(1233413);
+        _libraryManager.GetItemList(Arg.Any<InternalItemsQuery>()).Returns(new List<BaseItem> { movie });
+        _userDataManager.GetUserData(user, movie).Returns(
+            new UserItemData { Key = "k", Played = true, LastPlayedDate = DateTime.UtcNow });
+
+        var service = Substitute.For<ILetterboxdService>();
+        service.LookupFilmByTmdbIdAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new FilmResult("sinners-2025", "KQMM", "PROD-1"));
+        service.GetDiaryInfoAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(new DiaryInfo(null, false));
+        LetterboxdServiceFactory.OverrideForTesting = (_, _, _, _, _) => Task.FromResult(service);
+
+        LetterboxdSyncRunner.FilmPause = _ => Task.CompletedTask;
+        try
+        {
+            Assert.True(await _runner.TryRunForUserAsync(userId, "test", new Progress<double>(), CancellationToken.None));
+        }
+        finally
+        {
+            LetterboxdSyncRunner.FilmPause = LetterboxdSyncRunner.DefaultFilmPause;
+        }
+
+        await service.Received(1).MarkAsWatchedAsync("sinners-2025", "KQMM", Arg.Any<DateTime?>(), Arg.Any<bool>(),
+            "PROD-1", false, null, Arg.Any<CancellationToken>());
+        Assert.Null(RatingPushStore.GetLastPushed(userId, "lb-user", 1233413));
     }
 }

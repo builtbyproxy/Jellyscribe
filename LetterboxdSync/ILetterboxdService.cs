@@ -66,6 +66,19 @@ public interface ILetterboxdService : IDisposable
     /// watched, which removes it from the member's watchlist.
     /// </summary>
     Task SetFilmRatingAsync(string filmSlug, string filmId, double rating, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Puts <paramref name="rating"/> on the member's diary entries for this film dated
+    /// <paramref name="diaryDate"/> that have no rating or still carry
+    /// <paramref name="previousRating"/>, and returns how many it updated. A watch logged at
+    /// playback stop is on the diary before the user rates the film, so without this the rating
+    /// lands on the film alone and the entry shows no stars. <paramref name="filmId"/> must come
+    /// from this instance's <see cref="LookupFilmByTmdbIdAsync"/>. The default updates nothing
+    /// and returns 0: the website session cannot edit an existing entry.
+    /// </summary>
+    Task<int> RateDiaryEntriesAsync(string filmId, DateTime diaryDate, double rating, double? previousRating,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(0);
 }
 
 /// <summary>Outcome of <see cref="ILetterboxdService.AddReviewToDiaryEntryAsync"/>.</summary>
