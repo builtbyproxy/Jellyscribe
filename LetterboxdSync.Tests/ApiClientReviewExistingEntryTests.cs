@@ -273,7 +273,7 @@ public class ApiClientReviewExistingEntryTests
             Interlocked.Increment(ref updates);
             firstIsUpdating.Release();
             Assert.True(letFirstFinish.Wait(TimeSpan.FromSeconds(30)));
-            return null!;
+            return null!; // null: ClientAsync answers with its default accepted reply
         }
 
         var (first, _) = await ClientAsync(new[] { Entry("ours", "2024-03-09") }, patch: Held);
@@ -315,9 +315,14 @@ public class ApiClientReviewExistingEntryTests
         var one = Task.Run(() => first.AddReviewToDiaryEntryAsync(TmdbId, Watched, "First.", false, null));
         Assert.True(await firstIsUpdating.WaitAsync(TimeSpan.FromSeconds(30)));
         var two = Task.Run(() => second.AddReviewToDiaryEntryAsync(TmdbId, Watched, "Second.", false, null));
-        letFirstFinish.Set();
 
-        await Assert.ThrowsAnyAsync<Exception>(() => one);
+        // The second waits for the first to end before it reads or sends anything.
+        await Task.Delay(300);
+        Assert.False(two.IsCompleted);
+        Assert.DoesNotContain(secondSent, s => s.Method == HttpMethod.Patch);
+
+        letFirstFinish.Set();
+        Assert.Contains("Failed to add the review", (await Assert.ThrowsAnyAsync<Exception>(() => one)).Message);
         Assert.Equal(ReviewAttachResult.Attached, await two);
         Assert.Contains("Second.", Assert.Single(secondSent, s => s.Method == HttpMethod.Patch).Body);
     }
