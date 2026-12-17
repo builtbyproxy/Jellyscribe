@@ -8,7 +8,7 @@
 ## 2. Verification
 
 - [x] 2.1 Full unit suite (2026-12-17: 1648 passed, `Category!=Integration`)
-- [ ] 2.2 The live suite passes on the PR (`integration.yml`)
+- [x] 2.2 The live suite passes on the PR (`integration.yml`) (2026-12-17: passed on #223 and in the v2.16.3 release run)
 
 ## 3. Release plumbing
 
