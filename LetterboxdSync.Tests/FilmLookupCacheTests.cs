@@ -41,6 +41,8 @@ public class FilmLookupCacheTests : IDisposable
         _tempDir = Path.Combine(Path.GetTempPath(), "lbs-filmcache-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_tempDir);
         SyncHistory.DataPathOverride = Path.Combine(_tempDir, "sync-history.jsonl");
+        RatingPushStore.DataPathOverride = Path.Combine(_tempDir, "rating-pushes.jsonl");
+        RatingPushStore.ResetForTesting();
         SyncHistory.ResetForTesting();
         LetterboxdScraper.ResetFilmCacheForTesting(9_000_001, 9_000_003);
         LetterboxdApiClient.ResetFilmCacheForTesting(9_000_002, 9_000_003);
@@ -51,6 +53,8 @@ public class FilmLookupCacheTests : IDisposable
         LetterboxdServiceFactory.OverrideForTesting = null;
         LetterboxdSyncRunner.FilmPause = LetterboxdSyncRunner.DefaultFilmPause;
         SyncHistory.DataPathOverride = null;
+        RatingPushStore.DataPathOverride = null;
+        RatingPushStore.ResetForTesting();
         SyncHistory.ResetForTesting();
         try { Directory.Delete(_tempDir, true); } catch { }
     }

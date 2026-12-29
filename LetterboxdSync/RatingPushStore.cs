@@ -9,8 +9,9 @@ using Microsoft.Extensions.Logging;
 namespace LetterboxdSync;
 
 /// <summary>
-/// The last film rating <see cref="RatingSyncHandler"/> successfully pushed to Letterboxd, per
-/// (Jellyfin user, Letterboxd account, TMDb id). The handler pushes only when a new rating maps to
+/// The last film rating successfully pushed to Letterboxd, per (Jellyfin user, Letterboxd account,
+/// TMDb id): by <see cref="RatingSyncHandler"/>, or on the diary entry both export paths log, whose
+/// rating is also the member's film rating. The handler pushes only when a new rating maps to
 /// a different half-star value than the one stored here, because Jellyfin raises the same
 /// user-data event for favorite toggles and playstate edits that leave the rating untouched.
 ///

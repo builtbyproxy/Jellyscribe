@@ -277,6 +277,11 @@ public class PlaybackHandler : IHostedService, IDisposable
         await service.MarkAsWatchedAsync(film.Slug, film.FilmId, viewingDate, liked,
             film.ProductionId, isRewatch, lbRating).ConfigureAwait(false);
 
+        // The entry's rating is also the member's film rating on Letterboxd: record it as pushed,
+        // so a later change of the Jellyfin rating knows which value the entry carries.
+        if (lbRating.HasValue)
+            RatingPushStore.RecordPushed(user.Id.ToString("N"), lbAccount, tmdbId, lbRating.Value);
+
         var action = isRewatch ? "Logged rewatch of" : "Logged";
         _logger.LogInformation("{Action} {Title} to Letterboxd diary for {Username} as {LbUser}",
             action, item.Name, username, lbAccount);

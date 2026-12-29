@@ -525,7 +525,7 @@ public class LetterboxdApiClient : ILetterboxdService
             .ToList();
 
     /// <summary>One of the member's log entries for a film, as <c>GET /log-entries</c> lists it.</summary>
-    internal sealed record LogEntrySummary(string Id, DateTime? DiaryDate, bool HasReview);
+    internal sealed record LogEntrySummary(string Id, DateTime? DiaryDate, bool HasReview, double? Rating = null);
 
     /// <summary>
     /// The member's log entries for one film (<c>GET /log-entries?member=&amp;film=</c>), every
@@ -553,7 +553,10 @@ public class LetterboxdApiClient : ILetterboxdService
 
                 // Any review object counts, even an empty one: an entry that has one is never written over.
                 var hasReview = item.TryGetProperty("review", out var review) && review.ValueKind == JsonValueKind.Object;
-                entries.Add(new LogEntrySummary(idEl.GetString()!, date, hasReview));
+                double? rating = item.TryGetProperty("rating", out var ratingEl) && ratingEl.ValueKind == JsonValueKind.Number
+                    ? ratingEl.GetDouble()
+                    : null;
+                entries.Add(new LogEntrySummary(idEl.GetString()!, date, hasReview, rating));
             }, CancellationToken.None).ConfigureAwait(false);
 
         return entries;
@@ -576,6 +579,53 @@ public class LetterboxdApiClient : ILetterboxdService
         var error = ExtractRelationshipUpdateError(json);
         if (error != null)
             throw new Exception($"Letterboxd rejected rating {rating} for {filmSlug}: {error}");
+    }
+
+    /// <summary>
+    /// Puts <paramref name="rating"/> on the member's diary entries for the film dated
+    /// <paramref name="diaryDate"/> that have no rating, or that carry
+    /// <paramref name="previousRating"/> (the value this server last sent, so a changed rating
+    /// follows). An entry rated anything else was rated on Letterboxd and is left alone. Each
+    /// entry gets <c>PATCH /log-entry/{id}</c> with only <c>rating</c>, so its date, like, tags
+    /// and review stay. The list is read a second time after <see cref="EntryReadRetryDelay"/>
+    /// when nothing is on that date, because diary reads lag writes. Returns how many entries
+    /// were updated.
+    /// </summary>
+    public async Task<int> RateDiaryEntriesAsync(string filmId, DateTime diaryDate, double rating, double? previousRating,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureAuthenticated();
+
+        var onDate = await EntriesOnAsync(filmId, diaryDate).ConfigureAwait(false);
+        if (onDate.Count == 0)
+        {
+            await Task.Delay(EntryReadRetryDelay, cancellationToken).ConfigureAwait(false);
+            onDate = await EntriesOnAsync(filmId, diaryDate).ConfigureAwait(false);
+        }
+
+        var updated = 0;
+        foreach (var entry in onDate.Where(e => e.Rating == null || (previousRating.HasValue && e.Rating == previousRating)))
+        {
+            if (entry.Rating == rating)
+                continue;
+
+            var body = JsonSerializer.Serialize(new Dictionary<string, object> { ["rating"] = rating });
+            var response = await SendSignedAsync(HttpMethod.Patch, $"/log-entry/{Uri.EscapeDataString(entry.Id)}",
+                body, "application/json", authenticated: true).ConfigureAwait(false);
+
+            var json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+                throw new Exception($"Failed to rate the diary entry: {response.StatusCode} {LetterboxdHttpClient.Truncate(json, 300)}");
+
+            // A LogEntryUpdateResponse reports a refused field as an Error message in a 200 reply.
+            var error = ExtractRelationshipUpdateError(json);
+            if (error != null)
+                throw new Exception($"Letterboxd refused rating {rating} on the diary entry: {error}");
+
+            updated++;
+        }
+
+        return updated;
     }
 
     /// <summary>

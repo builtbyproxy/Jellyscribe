@@ -51,6 +51,8 @@ public class PlaybackHandlerEarlyExitTests : IDisposable
         new Plugin(paths, xml);
 
         SyncHistory.DataPathOverride = Path.Combine(_tempDir, "sync-history.jsonl");
+        RatingPushStore.DataPathOverride = Path.Combine(_tempDir, "rating-pushes.jsonl");
+        RatingPushStore.ResetForTesting();
         SyncHistory.ResetForTesting();
 
         _sessionManager = Substitute.For<ISessionManager>();
@@ -63,6 +65,8 @@ public class PlaybackHandlerEarlyExitTests : IDisposable
     {
         LetterboxdServiceFactory.OverrideForTesting = null;
         SyncHistory.DataPathOverride = null;
+        RatingPushStore.DataPathOverride = null;
+        RatingPushStore.ResetForTesting();
         SyncHistory.ResetForTesting();
         try { if (Directory.Exists(_tempDir)) Directory.Delete(_tempDir, true); } catch { }
     }
@@ -351,6 +355,61 @@ public class PlaybackHandlerEarlyExitTests : IDisposable
         });
 
         Assert.Equal(4.0, capturedRating);
+    }
+
+    [Fact]
+    public async Task FreshWatch_WithRating_RecordsThatRatingAsPushed()
+    {
+        // The entry carries the rating, which is also the member's film rating: a later change of
+        // the Jellyfin rating must know which value the entry holds to follow it.
+        var (user, userId) = MakeUser("lachlan");
+        AddAccount(userId);
+        var movie = MakeMovie();
+        _userDataManager.GetUserData(user, movie).Returns(new UserItemData { Key = "k", Played = true, Rating = 8.0 });
+
+        var service = Substitute.For<ILetterboxdService>();
+        service.LookupFilmByTmdbIdAsync(Arg.Any<int>())
+            .Returns(new FilmResult("sinners-2025", "KQMM", "PROD-1"));
+        service.GetDiaryInfoAsync(Arg.Any<string>(), Arg.Any<string>())
+            .Returns(new DiaryInfo(null, false));
+        LetterboxdServiceFactory.OverrideForTesting = (_, _, _, _, _) => Task.FromResult(service);
+
+        await _handler.HandlePlaybackStoppedAsync(new PlaybackStopEventArgs
+        {
+            Item = movie,
+            PlayedToCompletion = true,
+            Users = new List<User> { user }
+        });
+
+        Assert.Equal(4.0, RatingPushStore.GetLastPushed(userId, "lb-user", 1233413));
+    }
+
+    [Fact]
+    public async Task FreshWatch_WhoseWriteFails_RecordsNothingAsPushed()
+    {
+        var (user, userId) = MakeUser("lachlan");
+        AddAccount(userId);
+        var movie = MakeMovie();
+        _userDataManager.GetUserData(user, movie).Returns(new UserItemData { Key = "k", Played = true, Rating = 8.0 });
+
+        var service = Substitute.For<ILetterboxdService>();
+        service.LookupFilmByTmdbIdAsync(Arg.Any<int>())
+            .Returns(new FilmResult("sinners-2025", "KQMM", "PROD-1"));
+        service.GetDiaryInfoAsync(Arg.Any<string>(), Arg.Any<string>())
+            .Returns(new DiaryInfo(null, false));
+        service.MarkAsWatchedAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<DateTime?>(), Arg.Any<bool>(),
+                Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<double?>())
+            .Returns(Task.FromException(new Exception("Letterboxd 503")));
+        LetterboxdServiceFactory.OverrideForTesting = (_, _, _, _, _) => Task.FromResult(service);
+
+        await _handler.HandlePlaybackStoppedAsync(new PlaybackStopEventArgs
+        {
+            Item = movie,
+            PlayedToCompletion = true,
+            Users = new List<User> { user }
+        });
+
+        Assert.Null(RatingPushStore.GetLastPushed(userId, "lb-user", 1233413));
     }
 
     // ----- Library exclusion (issue #124) -----
