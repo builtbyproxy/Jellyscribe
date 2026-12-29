@@ -8,7 +8,7 @@
 
 ## 2. Verification
 
-- [x] 2.1 Full unit suite (`Category!=Integration`): 1671 passed, 0 failed (2026-12-28, after the review changes)
+- [x] 2.1 Full unit suite (`Category!=Integration`): 1672 passed, 0 failed (2026-12-29, after the second review round)
 - [ ] 2.2 The live suite passes on the PR (`integration.yml`). Outstanding: a fork PR gets no secrets, so the live suite skips here, and it has no test of the rating-only `PATCH /log-entry/{id}`. A manual check on a real account is reported in the PR conversation.
 
 ## 3. Release plumbing

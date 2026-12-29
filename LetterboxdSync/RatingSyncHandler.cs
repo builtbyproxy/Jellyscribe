@@ -434,7 +434,7 @@ public sealed class RatingSyncHandler : IHostedService, IDisposable
         catch (Exception ex)
         {
             _logger.LogWarning("The film rating on {Title} reached Letterboxd as {LbUser}, but its diary entry could not be rated: {Message}",
-                title, lbUser, ex.Message);
+                title, lbUser, AuthBreaker.Sanitize(ex.Message));
         }
     }
 

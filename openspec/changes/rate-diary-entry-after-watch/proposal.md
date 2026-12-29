@@ -26,6 +26,7 @@ None.
 
 ## Impact
 
-- `LetterboxdSync/ILetterboxdService.cs` (new `RateDiaryEntriesAsync`, default updates nothing), `LetterboxdSync/LetterboxdApiClient.cs` (implementation; `LogEntrySummary` now carries the entry's rating), `LetterboxdSync/RatingSyncHandler.cs` (calls it after a successful push).
-- Tests: `LetterboxdSync.Tests/ApiClientRateDiaryEntryTests.cs` (new), `LetterboxdSync.Tests/RatingSyncHandlerTests.cs`.
-- Patch release. No configuration, API or stored-data change.
+- `LetterboxdSync/ILetterboxdService.cs` (new `RateDiaryEntriesAsync`, default updates nothing), `LetterboxdSync/LetterboxdApiClient.cs` (implementation; `LogEntrySummary` now carries the entry's rating), `LetterboxdSync/RatingSyncHandler.cs` (calls it after a successful push and its `Rated` row; the warning on a failed entry update is sanitized like the file's other error logs).
+- `LetterboxdSync/PlaybackHandler.cs` and `LetterboxdSync/LetterboxdSyncRunner.cs` record a rating carried by a logged diary entry in `RatingPushStore` (`LetterboxdSync/RatingPushStore.cs`, doc comment only).
+- Tests: `LetterboxdSync.Tests/ApiClientRateDiaryEntryTests.cs` (new), `LetterboxdSync.Tests/RatingSyncHandlerTests.cs`, `LetterboxdSync.Tests/PlaybackHandlerTests2.cs`, `LetterboxdSync.Tests/LetterboxdSyncRunnerTests.cs`, and isolation of `RatingPushStore` in the test classes that drive either export path.
+- Patch release. No configuration or API change. Stored data: `RatingPushStore`'s existing file now also gets a line when a watch is logged with a rating, in the same format as a pushed rating.

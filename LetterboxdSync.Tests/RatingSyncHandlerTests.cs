@@ -933,4 +933,37 @@ public class RatingSyncHandlerTests : IDisposable
         var entry = Assert.Single(_entryRatings);
         Assert.Equal((3.0, (double?)4.0), (entry.Rating, entry.Previous));
     }
+
+    private sealed class TypedListLogger<T> : ILogger<T>
+    {
+        public ListLogger Inner { get; } = new();
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => Inner.Log(logLevel, eventId, state, exception, formatter);
+    }
+
+    [Fact]
+    public async Task EntryRatingFails_TheWarningCarriesASanitizedMessage()
+    {
+        // A refused update can carry a long reply body from Letterboxd; the warning goes to the
+        // log and the telemetry bundle, so it is cut to one short line like the other errors.
+        AddAccount();
+        LoggedWatch(Today);
+        var reply = "Letterboxd refused the update:\n" + new string('x', 300);
+        _entryRatingResult = () => Task.FromException<int>(new Exception(reply));
+        var logger = new TypedListLogger<RatingSyncHandler>();
+        using var handler = new RatingSyncHandler(_userDataManager, _userManager, _libraryManager, logger)
+        {
+            UtcNow = () => _now,
+            PushSpacing = TimeSpan.Zero
+        };
+        Save(8, handler: handler);
+        await DrainAfterWindow(handler);
+
+        var warning = Assert.Single(logger.Inner.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("could not be rated"));
+        Assert.Contains(AuthBreaker.Sanitize(reply)!, warning.Message);
+        Assert.DoesNotContain(new string('x', 200), warning.Message);
+        Assert.DoesNotContain("\n", warning.Message);
+    }
 }
